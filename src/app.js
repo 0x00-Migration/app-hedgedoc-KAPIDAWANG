@@ -1,0 +1,227 @@
+import { render } from './markdown.js'
+
+const $ = (id) => document.getElementById(id)
+const TOKEN_KEY = 'hedgedoc_token'
+let token = localStorage.getItem(TOKEN_KEY) || ''
+let notes = []
+let current = null
+let revision = 0
+let pollTimer = null
+let slides = []
+let slideIndex = 0
+
+function api(path, options = {}) {
+  const sep = path.includes('?') ? '&' : '?'
+  const url = path + (token ? sep + 'token=' + encodeURIComponent(token) : '')
+  return fetch(url, options).then(async (r) => {
+    const data = await r.json().catch(() => ({}))
+    if (!r.ok) throw new Error(data.error || ('HTTP ' + r.status))
+    return data
+  })
+}
+
+function showLogin(show) { $('login').classList.toggle('show', show) }
+
+async function refreshUser() {
+  if (!token) return
+  try {
+    const me = await api('/api/me')
+    $('userLabel').textContent = '👤 ' + me.username
+    $('authBtn').style.display = 'none'
+    $('logoutBtn').style.display = ''
+  } catch {
+    token = ''
+    localStorage.removeItem(TOKEN_KEY)
+  }
+}
+
+async function loadNotes() {
+  try {
+    const data = await api('/api/notes')
+    notes = data.notes
+    renderNoteList()
+  } catch (e) {
+    $('status').textContent = '加载失败：' + e.message
+  }
+}
+
+function renderNoteList() {
+  $('noteList').innerHTML = ''
+  for (const n of notes) {
+    const div = document.createElement('div')
+    div.className = 'note-item' + (current && current.id === n.id ? ' active' : '')
+    div.textContent = (n.title || '未命名') + '  ' + new Date(n.updatedAt).toLocaleString()
+    div.onclick = () => openNote(n.id)
+    $('noteList').appendChild(div)
+  }
+}
+
+async function openNote(id) {
+  try {
+    const note = await api('/api/notes/' + id)
+    current = note
+    revision = note.revision
+    $('titleInput').value = note.title
+    $('editor').value = note.content
+    $('main').classList.add('show')
+    renderPreview()
+    startPolling()
+    renderNoteList()
+  } catch (e) {
+    $('status').textContent = '打开失败：' + e.message
+  }
+}
+
+function renderPreview() {
+  $('preview').innerHTML = render($('editor').value)
+}
+
+let saveTimer = null
+function scheduleSave() {
+  $('status').textContent = '编辑中…'
+  clearTimeout(saveTimer)
+  saveTimer = setTimeout(saveNow, 600)
+}
+
+async function saveNow() {
+  if (!current) return
+  try {
+    const data = await api('/api/notes/' + current.id, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title: $('titleInput').value, content: $('editor').value, revision }),
+    })
+    revision = data.revision
+    current.title = data.title
+    $('status').textContent = '已保存 · ' + new Date().toLocaleTimeString()
+    renderNoteList()
+  } catch (e) {
+    if (e.message === 'conflict') {
+      const note = await api('/api/notes/' + current.id)
+      $('editor').value = note.content
+      $('titleInput').value = note.title
+      revision = note.revision
+      renderPreview()
+      $('status').textContent = '已同步其他窗口的修改'
+    } else {
+      $('status').textContent = '保存失败：' + e.message
+    }
+  }
+}
+
+// 轮询实现「两个窗口编辑同一笔记实时同步」
+function startPolling() {
+  clearInterval(pollTimer)
+  pollTimer = setInterval(async () => {
+    if (!current || document.activeElement === $('editor')) return
+    try {
+      const note = await api('/api/notes/' + current.id)
+      if (note.revision > revision) {
+        $('editor').value = note.content
+        $('titleInput').value = note.title
+        revision = note.revision
+        renderPreview()
+        $('status').textContent = '已同步其他窗口的修改'
+      }
+    } catch {}
+  }, 1500)
+}
+
+$('newNoteBtn').onclick = async () => {
+  try {
+    const note = await api('/api/notes', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title: '未命名笔记', content: '# 新笔记\n\n开始写吧！' }),
+    })
+    await loadNotes()
+    openNote(note.id)
+  } catch (e) {
+    $('status').textContent = '新建失败：' + e.message
+  }
+}
+
+$('editor').addEventListener('input', () => { renderPreview(); scheduleSave() })
+$('titleInput').addEventListener('input', scheduleSave)
+
+$('authBtn').onclick = () => showLogin(true)
+$('doRegister').onclick = async () => {
+  try {
+    await api('/api/register', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: $('loginUser').value, password: $('loginPass').value }),
+    })
+    $('loginMsg').textContent = '注册成功，请登录'
+  } catch (e) { $('loginMsg').textContent = e.message }
+}
+$('doLogin').onclick = async () => {
+  try {
+    const data = await api('/api/login', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: $('loginUser').value, password: $('loginPass').value }),
+    })
+    token = data.token
+    localStorage.setItem(TOKEN_KEY, token)
+    showLogin(false)
+    refreshUser()
+    loadNotes()
+  } catch (e) { $('loginMsg').textContent = e.message }
+}
+$('logoutBtn').onclick = () => {
+  token = ''
+  localStorage.removeItem(TOKEN_KEY)
+  $('userLabel').textContent = ''
+  $('authBtn').style.display = ''
+  $('logoutBtn').style.display = 'none'
+  loadNotes()
+}
+
+// 上传图片，插入到笔记
+$('uploadBtn').onclick = () => $('fileInput').click()
+$('fileInput').onchange = async () => {
+  const file = $('fileInput').files[0]
+  if (!file) return
+  const form = new FormData()
+  form.append('file', file)
+  try {
+    const data = await api('/api/upload', { method: 'POST', body: form })
+    const ta = $('editor')
+    const text = '\n![' + file.name + '](' + data.url + ')\n'
+    ta.value = ta.value.slice(0, ta.selectionStart) + text + ta.value.slice(ta.selectionEnd)
+    renderPreview()
+    scheduleSave()
+    $('status').textContent = '图片已上传'
+  } catch (e) { $('status').textContent = '上传失败：' + e.message }
+}
+
+// 只读发布页：选一个 .md 文件，在新标签只读渲染
+$('publishBtn').onclick = () => $('publishFile').click()
+$('publishFile').onchange = () => {
+  const file = $('publishFile').files[0]
+  if (!file) return
+  const reader = new FileReader()
+  reader.onload = () => {
+    const win = window.open('', '_blank')
+    win.document.write('<!doctype html><meta charset="utf-8"><title>发布页 - ' + file.name + '</title><body style="font:16px/1.7 system-ui;max-width:800px;margin:40px auto">' + render(String(reader.result)) + '</body>')
+    win.document.close()
+  }
+  reader.readAsText(file)
+}
+
+// 幻灯片模式：按空行分割 Markdown 为多页
+$('slidesBtn').onclick = () => {
+  const md = $('editor').value || '# 空笔记\n暂无内容'
+  slides = md.split(/\n\s*\n/).filter(Boolean)
+  slideIndex = 0
+  showSlide()
+  $('slides').classList.add('show')
+}
+function showSlide() {
+  $('slideContent').innerHTML = render(slides[slideIndex] || '')
+  $('slideNum').textContent = (slideIndex + 1) + ' / ' + slides.length
+}
+$('slidePrev').onclick = () => { if (slideIndex > 0) { slideIndex--; showSlide() } }
+$('slideNext').onclick = () => { if (slideIndex < slides.length - 1) { slideIndex++; showSlide() } }
+$('slideExit').onclick = () => $('slides').classList.remove('show')
+
+refreshUser()
+loadNotes()

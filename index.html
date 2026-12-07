@@ -1,22 +1,108 @@
 <!doctype html>
-<html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="color-scheme" content="light dark" />
-    <title>My App</title>
-    <style>
-      :root { color-scheme: light dark }
-      body { margin: 0; padding: 32px; font: 15px/1.5 system-ui, sans-serif; color: #1f1d26; background: #f6f5fa }
-      h1 { margin: 0 0 8px; font-size: 22px }
-      @media (prefers-color-scheme: dark) {
-        body { color: #e8e6f0; background: #1f1d26 }
-      }
-    </style>
-  </head>
-  <body>
-    <h1>My App</h1>
-    <p data-i18n="intro"></p>
-    <p id="status"></p>
-    <script type="module" src="./src/main.js"></script>
-  </body>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>HedgeDoc - 协作笔记</title>
+  <style>
+    :root { color-scheme: light }
+    * { box-sizing: border-box }
+    body { margin: 0; font: 14px/1.5 system-ui, "Microsoft YaHei", sans-serif; color: #24292f; background: #f6f8fa }
+    header { display: flex; align-items: center; gap: 10px; padding: 10px 16px; background: #fff; border-bottom: 1px solid #d8dee4 }
+    header h1 { font-size: 18px; margin: 0 auto 0 0; color: #0969da }
+    button, input { font: inherit; padding: 6px 12px; border: 1px solid #d0d7de; border-radius: 6px; background: #fff; cursor: pointer }
+    button:hover { background: #f3f4f6 }
+    button.primary { background: #0969da; color: #fff; border-color: #0969da }
+    input { cursor: text }
+    #main { display: none; height: calc(100vh - 53px) }
+    #main.show { display: flex }
+    #sidebar { width: 240px; background: #fff; border-right: 1px solid #d8dee4; padding: 12px; overflow-y: auto }
+    #sidebar h3 { margin: 0 0 10px; font-size: 13px; color: #57606a }
+    .note-item { padding: 8px; border-radius: 6px; cursor: pointer; margin-bottom: 4px; word-break: break-all }
+    .note-item:hover { background: #f3f4f6 }
+    .note-item.active { background: #ddf4ff }
+    #editor-area { flex: 1; display: flex; flex-direction: column; min-width: 0 }
+    #toolbar { padding: 8px; background: #fff; border-bottom: 1px solid #d8dee4; display: flex; gap: 6px; align-items: center }
+    #titleInput { flex: 1; font-size: 16px; font-weight: 600; border: 1px solid transparent; background: transparent }
+    #titleInput:hover, #titleInput:focus { border-color: #d0d7de; outline: none }
+    #panes { flex: 1; display: flex; min-height: 0 }
+    #editor, #preview { flex: 1; width: 50%; border: none; padding: 16px; overflow: auto }
+    #editor { resize: none; font: 14px/1.6 Consolas, monospace; background: #fff; border-right: 1px solid #d8dee4 }
+    #preview { background: #fff }
+    #preview img { max-width: 100% }
+    #preview pre { background: #f6f8fa; padding: 12px; border-radius: 6px; overflow-x: auto }
+    #preview code { background: #f6f8fa; padding: 2px 4px; border-radius: 4px }
+    #preview blockquote { margin: 0; padding-left: 12px; border-left: 4px solid #d0d7de; color: #57606a }
+    #status { padding: 4px 12px; background: #fff; border-top: 1px solid #d8dee4; color: #57606a; font-size: 12px }
+    #login, #modal { position: fixed; inset: 0; background: rgba(0,0,0,.45); display: none; align-items: center; justify-content: center; z-index: 10 }
+    #login.show, #modal.show { display: flex }
+    .card { background: #fff; padding: 24px; border-radius: 12px; width: 320px; box-shadow: 0 8px 30px rgba(0,0,0,.2) }
+    .card h2 { margin: 0 0 16px }
+    .card input { display: block; width: 100%; margin-bottom: 10px }
+    .card button { width: 100%; margin-top: 6px }
+    .card p { color: #d1242f; margin: 8px 0 0; min-height: 18px }
+    /* 幻灯片模式 */
+    #slides { display: none; position: fixed; inset: 0; background: #1f1d26; color: #fff; z-index: 20; align-items: center; justify-content: center; flex-direction: column }
+    #slides.show { display: flex }
+    #slides .slide { font-size: 32px; max-width: 80%; text-align: center }
+    #slides .slide h1 { font-size: 64px }
+    #slides .slide pre { text-align: left; font-size: 22px; background: #2d2b36; padding: 20px; border-radius: 10px }
+    #slides .nav { position: absolute; bottom: 24px; display: flex; gap: 12px }
+    @media print { header, #sidebar, #toolbar, #status { display: none } #editor { display: none } #preview { width: 100% } }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>📝 HedgeDoc</h1>
+    <span id="userLabel"></span>
+    <button id="authBtn">登录 / 注册</button>
+    <button id="logoutBtn" style="display:none">退出</button>
+  </header>
+
+  <div id="main">
+    <aside id="sidebar">
+      <h3>我的笔记</h3>
+      <div id="noteList"></div>
+      <button id="newNoteBtn" class="primary" style="width:100%; margin-top:10px">+ 新建笔记</button>
+      <button id="publishBtn" style="width:100%; margin-top:6px">只读发布页</button>
+      <button id="slidesBtn" style="width:100%; margin-top:6px">幻灯片模式</button>
+    </aside>
+    <div id="editor-area">
+      <div id="toolbar">
+        <input id="titleInput" placeholder="笔记标题" />
+        <button id="uploadBtn">🖼 上传图片</button>
+        <input type="file" id="fileInput" accept="image/*" hidden />
+      </div>
+      <div id="panes">
+        <textarea id="editor" placeholder="# 用 Markdown 写笔记…"></textarea>
+        <div id="preview"></div>
+      </div>
+      <div id="status">就绪</div>
+    </div>
+  </div>
+
+  <div id="login">
+    <div class="card">
+      <h2>登录 / 注册</h2>
+      <input id="loginUser" placeholder="用户名" />
+      <input id="loginPass" type="password" placeholder="密码" />
+      <button id="doLogin" class="primary">登录</button>
+      <button id="doRegister">注册新账号</button>
+      <p id="loginMsg"></p>
+    </div>
+  </div>
+
+  <div id="slides">
+    <div class="slide" id="slideContent"></div>
+    <div class="nav">
+      <button id="slidePrev">上一页</button>
+      <span id="slideNum"></span>
+      <button id="slideNext">下一页</button>
+      <button id="slideExit">退出</button>
+    </div>
+  </div>
+
+  <input type="file" id="publishFile" accept=".md,text/markdown,text/plain" hidden />
+  <script type="module" src="./src/app.js"></script>
+</body>
 </html>
