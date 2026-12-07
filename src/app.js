@@ -63,7 +63,26 @@ async function refreshUser() {
   } catch {
     token = ''
     localStorage.removeItem(TOKEN_KEY)
+    clearWorkspace()
   }
+}
+
+// 退出登录：停止同步，清空所有运行时状态与页面内容，回到未登录界面
+function clearWorkspace() {
+  clearInterval(pollTimer)
+  pollTimer = null
+  notes = []
+  current = null
+  revision = 0
+  slides = []
+  slideIndex = 0
+  $('noteList').innerHTML = ''
+  $('titleInput').value = ''
+  $('editor').value = ''
+  $('preview').innerHTML = ''
+  $('status').textContent = '就绪'
+  $('slides').classList.remove('show')
+  $('main').classList.remove('show')
 }
 
 async function loadNotes() {
@@ -238,7 +257,7 @@ $('logoutBtn').onclick = () => {
   $('userLabel').textContent = ''
   $('authBtn').style.display = ''
   $('logoutBtn').style.display = 'none'
-  loadNotes()
+  clearWorkspace()
 }
 
 // 上传图片，插入到笔记
