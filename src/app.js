@@ -82,6 +82,7 @@ function clearWorkspace() {
   $('preview').innerHTML = ''
   $('status').textContent = '就绪'
   $('slides').classList.remove('show')
+  $('publish').classList.remove('show')
   $('main').classList.remove('show')
 }
 
@@ -278,19 +279,15 @@ $('fileInput').onchange = async () => {
   } catch (e) { $('status').textContent = '上传失败：' + e.message }
 }
 
-// 只读发布页：选一个 .md 文件，在新标签只读渲染
-$('publishBtn').onclick = () => $('publishFile').click()
-$('publishFile').onchange = () => {
-  const file = $('publishFile').files[0]
-  if (!file) return
-  const reader = new FileReader()
-  reader.onload = () => {
-    const win = window.open('', '_blank')
-    win.document.write('<!doctype html><meta charset="utf-8"><title>发布页 - ' + file.name + '</title><body style="font:16px/1.7 system-ui;max-width:800px;margin:40px auto">' + render(String(reader.result)) + '</body>')
-    win.document.close()
-  }
-  reader.readAsText(file)
+// 只读发布页：把当前笔记渲染成只读页面展示（不依赖弹窗，应用内直接看）
+function showPublish() {
+  const title = $('titleInput').value || '未命名笔记'
+  $('publishTitle').textContent = title
+  $('publishBody').innerHTML = render($('editor').value || '_（空笔记）_')
+  $('publish').classList.add('show')
 }
+$('publishBtn').onclick = showPublish
+$('publishClose').onclick = () => $('publish').classList.remove('show')
 
 // 幻灯片模式：按空行分割 Markdown 为多页
 $('slidesBtn').onclick = () => {
