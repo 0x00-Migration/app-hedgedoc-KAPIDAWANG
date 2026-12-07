@@ -146,11 +146,30 @@ $('titleInput').addEventListener('input', scheduleSave)
 $('authBtn').onclick = () => showLogin(true)
 $('doRegister').onclick = async () => {
   try {
+    const username = $('loginUser').value
+    const password = $('loginPass').value
+    $('loginMsg').textContent = ''
     await api('/api/register', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username: $('loginUser').value, password: $('loginPass').value }),
+      body: JSON.stringify({ username, password }),
     })
-    $('loginMsg').textContent = '注册成功，请登录'
+    // 注册成功后直接用同一账号登录，自动进入笔记界面
+    const data = await api('/api/login', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username, password }),
+    })
+    token = data.token
+    localStorage.setItem(TOKEN_KEY, token)
+    showLogin(false)
+    refreshUser()
+    $('main').classList.add('show')
+    // 自动创建第一篇笔记，注册后立即进入编辑器
+    const note = await api('/api/notes', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title: '我的第一篇笔记', content: '# 欢迎使用 HedgeDoc\n\n开始写吧！' }),
+    })
+    await loadNotes()
+    openNote(note.id)
   } catch (e) { $('loginMsg').textContent = e.message }
 }
 $('doLogin').onclick = async () => {
@@ -163,7 +182,18 @@ $('doLogin').onclick = async () => {
     localStorage.setItem(TOKEN_KEY, token)
     showLogin(false)
     refreshUser()
-    loadNotes()
+    $('main').classList.add('show')
+    await loadNotes()
+    // 有笔记就打开第一篇，没有就自动新建一篇
+    if (notes.length) openNote(notes[0].id)
+    else {
+      const note = await api('/api/notes', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title: '我的第一篇笔记', content: '# 欢迎使用 HedgeDoc\n\n开始写吧！' }),
+      })
+      await loadNotes()
+      openNote(note.id)
+    }
   } catch (e) { $('loginMsg').textContent = e.message }
 }
 $('logoutBtn').onclick = () => {
@@ -222,6 +252,53 @@ function showSlide() {
 $('slidePrev').onclick = () => { if (slideIndex > 0) { slideIndex--; showSlide() } }
 $('slideNext').onclick = () => { if (slideIndex < slides.length - 1) { slideIndex++; showSlide() } }
 $('slideExit').onclick = () => $('slides').classList.remove('show')
+
+// 修复 acdev 运行环境里 textarea 无法用鼠标定位光标 / 拖选文本的问题。
+// 编辑器是等宽字体，按字符宽度把鼠标坐标换算成文本里的位置。
+const caretCtx = document.createElement('canvas').getContext('2d')
+function caretOffsetAt(el, clientX, clientY) {
+  const r = el.getBoundingClientRect()
+  const cs = getComputedStyle(el)
+  const padL = parseFloat(cs.paddingLeft) || 0
+  const padT = parseFloat(cs.paddingTop) || 0
+  const lh = parseFloat(cs.lineHeight) || 22.4
+  caretCtx.font = cs.fontSize + ' ' + cs.fontFamily
+  const lines = el.value.split('\n')
+  let lineIdx = Math.floor((clientY - r.top - padT + el.scrollTop) / lh)
+  lineIdx = Math.max(0, Math.min(lineIdx, lines.length - 1))
+  let offset = 0
+  for (let i = 0; i < lineIdx; i++) offset += lines[i].length + 1
+  const line = lines[lineIdx]
+  const targetX = clientX - r.left - padL + el.scrollLeft
+  let acc = 0
+  let col = 0
+  for (; col < line.length; col++) {
+    const w = caretCtx.measureText(line[col]).width
+    if (acc + w / 2 > targetX) break
+    acc += w
+  }
+  return offset + col
+}
+
+let caretDragging = false
+let caretAnchor = 0
+$('editor').addEventListener('mousedown', (ev) => {
+  if (ev.button !== 0) return
+  const el = $('editor')
+  el.focus()
+  caretAnchor = caretOffsetAt(el, ev.clientX, ev.clientY)
+  el.setSelectionRange(caretAnchor, caretAnchor)
+  caretDragging = true
+  ev.preventDefault()
+})
+document.addEventListener('mousemove', (ev) => {
+  if (!caretDragging) return
+  const el = $('editor')
+  const pos = caretOffsetAt(el, ev.clientX, ev.clientY)
+  el.setSelectionRange(Math.min(caretAnchor, pos), Math.max(caretAnchor, pos))
+  ev.preventDefault()
+})
+document.addEventListener('mouseup', () => { caretDragging = false })
 
 refreshUser()
 loadNotes()

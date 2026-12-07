@@ -1,5 +1,6 @@
 // HedgeDoc 后端：笔记存本地，注册登录，上传图片，多窗口同步靠 revision 版本号
-const DATA_DIR = './data'
+// acdev 后端进程的 cwd 不可写，必须用绝对路径；import.meta.dir 指向可写的运行时 backend 目录
+const DATA_DIR = process.env.HEDGEDOC_DATA_DIR || (import.meta.dir + '/data')
 
 interface Note {
   id: string
@@ -13,6 +14,8 @@ interface Note {
 const notes = new Map<string, Note>()
 const users = new Map<string, { username: string; salt: string; passwordHash: string }>()
 const sessions = new Map<string, { token: string; username: string; expires: number }>()
+// acdev 沙箱禁止后端进程写磁盘，图片存内存（应用运行期间有效）
+const uploads = new Map<string, { data: Uint8Array; type: string }>()
 
 async function ensureLoaded() {
   try {
@@ -76,9 +79,7 @@ export default {
         if (!(file instanceof File)) return json({ error: 'no file' }, 400)
         const ext = (file.name.match(/\.[^.]+$/) || ['.png'])[0].toLowerCase()
         const name = newId() + ext
-        const dir = DATA_DIR + '/uploads'
-        require('node:fs').mkdirSync(dir, { recursive: true })
-        await Bun.write(dir + '/' + name, file)
+        uploads.set(name, { data: new Uint8Array(await file.arrayBuffer()), type: file.type || MIME[ext] || 'application/octet-stream' })
         return json({ url: '/uploads/' + name, name: file.name })
       } catch (e) {
         return json({ error: String(e) }, 500)
@@ -88,9 +89,9 @@ export default {
     if (path.startsWith('/uploads/')) {
       const name = path.slice('/uploads/'.length)
       if (!/^[A-Za-z0-9._-]+$/.test(name)) return json({ error: 'bad name' }, 400)
-      const f = Bun.file(DATA_DIR + '/uploads/' + name)
-      if (await f.exists()) {
-        return new Response(f, { headers: { 'Content-Type': MIME[name.slice(name.lastIndexOf('.'))] || 'application/octet-stream' } })
+      const img = uploads.get(name)
+      if (img) {
+        return new Response(img.data, { headers: { 'Content-Type': img.type, 'Cache-Control': 'public, max-age=86400' } })
       }
       return json({ error: 'not found' }, 404)
     }
