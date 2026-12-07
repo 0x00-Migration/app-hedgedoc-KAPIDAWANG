@@ -1,5 +1,6 @@
-// HedgeDoc 后端：笔记存本地，注册登录，上传图片，多窗口同步靠 revision 版本号
-// acdev 后端进程的 cwd 不可写，必须用绝对路径；import.meta.dir 指向可写的运行时 backend 目录
+// HedgeDoc 后端：运行时数据放内存，多窗口同步靠 revision 版本号。
+// 持久化由前端 localStorage 快照 + 本服务的 /api/restore 完成（关闭应用重开不丢）。
+// 若运行环境允许后端写磁盘，会额外落盘作为兜底；失败则静默忽略。
 const DATA_DIR = process.env.HEDGEDOC_DATA_DIR || (import.meta.dir + '/data')
 
 interface Note {
@@ -10,12 +11,26 @@ interface Note {
   updatedAt: number
   revision: number
 }
+interface User { username: string; salt: string; passwordHash: string }
+interface Session { token: string; username: string; expires: number }
+interface Upload { data: Uint8Array; type: string }
 
 const notes = new Map<string, Note>()
-const users = new Map<string, { username: string; salt: string; passwordHash: string }>()
-const sessions = new Map<string, { token: string; username: string; expires: number }>()
-// acdev 沙箱禁止后端进程写磁盘，图片存内存（应用运行期间有效）
-const uploads = new Map<string, { data: Uint8Array; type: string }>()
+const users = new Map<string, User>()
+const sessions = new Map<string, Session>()
+const uploads = new Map<string, Upload>()
+
+function bytesToB64(bytes: Uint8Array): string {
+  let s = ''
+  for (let i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i])
+  return btoa(s)
+}
+function b64ToBytes(b64: string): Uint8Array {
+  const bin = atob(b64)
+  const out = new Uint8Array(bin.length)
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i)
+  return out
+}
 
 async function ensureLoaded() {
   try {
@@ -26,6 +41,16 @@ async function ensureLoaded() {
     const raw = Bun.file(DATA_DIR + '/users.json')
     if (raw.size > 0) for (const u of JSON.parse(await raw.json())) users.set(u.username, u)
   } catch {}
+  try {
+    const raw = Bun.file(DATA_DIR + '/extra.json')
+    if (raw.size > 0) {
+      const d = JSON.parse(await raw.json())
+      for (const s of d.sessions || []) if (s.expires > Date.now()) sessions.set(s.token, s)
+      for (const u of d.uploads || []) {
+        if (typeof u.data === 'string') uploads.set(u.name, { data: b64ToBytes(u.data), type: u.type })
+      }
+    }
+  } catch {}
 }
 ensureLoaded()
 
@@ -34,9 +59,11 @@ function persist() {
     require('node:fs').mkdirSync(DATA_DIR, { recursive: true })
     Bun.write(DATA_DIR + '/notes.json', JSON.stringify([...notes.values()]))
     Bun.write(DATA_DIR + '/users.json', JSON.stringify([...users.values()]))
-  } catch (e) {
-    console.error('persist failed', e)
-  }
+    Bun.write(DATA_DIR + '/extra.json', JSON.stringify({
+      sessions: [...sessions.values()],
+      uploads: [...uploads.entries()].map(([name, u]) => ({ name, type: u.type, data: bytesToB64(u.data) })),
+    }))
+  } catch {}
 }
 
 function hashPassword(password: string, salt: string) {
@@ -59,6 +86,18 @@ function newId() {
   return Math.random().toString(36).slice(2, 10)
 }
 
+function bytesToB64(bytes: Uint8Array): string {
+  let s = ''
+  for (let i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i])
+  return btoa(s)
+}
+function b64ToBytes(b64: string): Uint8Array {
+  const bin = atob(b64)
+  const out = new Uint8Array(bin.length)
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i)
+  return out
+}
+
 const MIME: Record<string, string> = {
   '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg',
   '.gif': 'image/gif', '.webp': 'image/webp', '.svg': 'image/svg+xml',
@@ -71,7 +110,39 @@ export default {
     const path = url.pathname
     const method = request.method
 
-    // 图片上传，文件存本地
+    // 前端持久化：导出完整运行时快照（含图片与会话），由前端存入 localStorage
+    if (path === '/api/snapshot' && method === 'GET') {
+      return json({
+        notes: [...notes.values()],
+        users: [...users.values()],
+        sessions: [...sessions.values()],
+        uploads: [...uploads.entries()].map(([name, u]) => ({ name, type: u.type, data: bytesToB64(u.data) })),
+      })
+    }
+
+    // 前端持久化：应用启动时把 localStorage 里的快照灌回内存（仅当内存为空，避免覆盖其他窗口的在线数据）
+    if (path === '/api/restore' && method === 'POST') {
+      try {
+        const body = await request.json()
+        let restored = false
+        if (notes.size === 0 && users.size === 0) {
+          restored = true
+          for (const n of body.notes || []) notes.set(n.id, n as Note)
+          for (const u of body.users || []) users.set(u.username, u as User)
+          for (const s of body.sessions || []) {
+            if (s.expires > Date.now()) sessions.set(s.token, s as Session)
+          }
+          for (const u of body.uploads || []) {
+            if (typeof u.data === 'string') uploads.set(u.name, { data: b64ToBytes(u.data), type: u.type })
+          }
+        }
+        return json({ ok: true, restored })
+      } catch (e) {
+        return json({ error: String(e) }, 500)
+      }
+    }
+
+    // 图片上传，文件存内存（随快照持久化到前端）
     if (path === '/api/upload' && method === 'POST') {
       try {
         const form = await request.formData()

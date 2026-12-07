@@ -2,6 +2,7 @@ import { render } from './markdown.js'
 
 const $ = (id) => document.getElementById(id)
 const TOKEN_KEY = 'hedgedoc_token'
+const DB_KEY = 'hedgedoc_db'
 let token = localStorage.getItem(TOKEN_KEY) || ''
 let notes = []
 let current = null
@@ -19,6 +20,36 @@ function api(path, options = {}) {
     return data
   })
 }
+
+// ---- 持久化：把后端完整状态镜像到 localStorage，启动时灌回后端 ----
+function saveSnapshot() {
+  return fetch('/api/snapshot')
+    .then((r) => r.json())
+    .then((data) => {
+      try {
+        localStorage.setItem(DB_KEY, JSON.stringify(data))
+      } catch (e) {
+        // 存储超额时告警，但不影响当前会话的正常使用
+        console.warn('snapshot too large', e)
+      }
+    })
+    .catch(() => {})
+}
+
+async function restoreSnapshot() {
+  const raw = localStorage.getItem(DB_KEY)
+  if (!raw) return
+  try {
+    const data = JSON.parse(raw)
+    if (!data || (!data.notes && !data.users)) return
+    await fetch('/api/restore', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data),
+    })
+  } catch (e) {
+    console.warn('restore failed', e)
+  }
+}
+// ---------------------------------------------------------------------
 
 function showLogin(show) { $('login').classList.toggle('show', show) }
 
@@ -95,6 +126,7 @@ async function saveNow() {
     current.title = data.title
     $('status').textContent = '已保存 · ' + new Date().toLocaleTimeString()
     renderNoteList()
+    saveSnapshot()
   } catch (e) {
     if (e.message === 'conflict') {
       const note = await api('/api/notes/' + current.id)
@@ -122,6 +154,7 @@ function startPolling() {
         revision = note.revision
         renderPreview()
         $('status').textContent = '已同步其他窗口的修改'
+        saveSnapshot()
       }
     } catch {}
   }, 1500)
@@ -135,6 +168,7 @@ $('newNoteBtn').onclick = async () => {
     })
     await loadNotes()
     openNote(note.id)
+    saveSnapshot()
   } catch (e) {
     $('status').textContent = '新建失败：' + e.message
   }
@@ -170,6 +204,7 @@ $('doRegister').onclick = async () => {
     })
     await loadNotes()
     openNote(note.id)
+    saveSnapshot()
   } catch (e) { $('loginMsg').textContent = e.message }
 }
 $('doLogin').onclick = async () => {
@@ -194,6 +229,7 @@ $('doLogin').onclick = async () => {
       await loadNotes()
       openNote(note.id)
     }
+    saveSnapshot()
   } catch (e) { $('loginMsg').textContent = e.message }
 }
 $('logoutBtn').onclick = () => {
@@ -300,5 +336,9 @@ document.addEventListener('mousemove', (ev) => {
 })
 document.addEventListener('mouseup', () => { caretDragging = false })
 
-refreshUser()
-loadNotes()
+// 启动：先恢复持久化快照，再刷新用户态与笔记列表
+;(async () => {
+  await restoreSnapshot()
+  await refreshUser()
+  await loadNotes()
+})()
