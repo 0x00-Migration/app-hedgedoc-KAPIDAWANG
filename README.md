@@ -128,7 +128,7 @@
 | `create_note` | 第 1 条（新建笔记） | `{"title":"动作测试"}` | `{ok:true, output:{id,title}}`，返回新笔记 id，左侧列表出现该标题 |
 | `render_publish` | 第 4 条（只读发布页） | `{"id":"<实际id>"}` | `{ok:true, output:{html:"<!doctype html>…"}}`，HTML 中标题已替换、正文已渲染，无编辑控件 |
 
-> 注意：`list_notes` 与 `create_note` 需要前端已登录（token 存在 `localStorage` 的 `hedgedoc_token`）；未登录时返回 `{error:{code:NOT_AUTHENTICATED,…}}`。调用前先在页面里用 `tester` / `123456` 登录。
+> 注意：4 个动作（`list_notes`、`read_note`、`create_note`、`render_publish`）都需要前端已登录（token 存在 `localStorage` 的 `hedgedoc_token`）；未登录时返回 `{error:{code:NOT_AUTHENTICATED,…}}`。调用前先在页面里用 `tester` / `123456` 登录。
 
 ## 九、AI 工具
 

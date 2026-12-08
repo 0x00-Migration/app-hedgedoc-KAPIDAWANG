@@ -273,6 +273,12 @@ $('publishClose').onclick = () => $('publish').classList.remove('show')
 $('slidesBtn').onclick = async () => {
   if (!current) return
   try {
+    // 把 600ms 防抖里还没落盘的内容立刻保存，避免读到上一次的旧内容
+    if (saveTimer) {
+      clearTimeout(saveTimer)
+      saveTimer = null
+      await saveNow()
+    }
     const data = await api('/api/slides/' + current.id)
     const doc = new DOMParser().parseFromString(data.html, 'text/html')
     slides = Array.from(doc.querySelectorAll('section.slide')).map((s) => s.innerHTML)
