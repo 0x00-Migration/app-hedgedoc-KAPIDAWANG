@@ -1,5 +1,7 @@
 import { render } from './markdown.js'
 import { actions } from 'acde:actions'
+import { open } from 'acde:open'
+import win from 'acde:window'
 
 const $ = (id) => document.getElementById(id)
 const TOKEN_KEY = 'hedgedoc_token'
@@ -383,6 +385,21 @@ actions.handle('render_publish', async ({ id }) => {
   } catch (e) {
     return { error: { code: 'NOT_FOUND', message: e.message } }
   }
+})
+// 可靠入口：通过 acde:open 显式 newWindow:true 打开第二个应用实例，
+// 不依赖"从启动器开第二个窗口"这类不可靠路径，用于验证多窗口同步。
+actions.handle('open_second_window', async () => {
+  try {
+    await open('hedgedoc', { kind: 'open-second-window' }, { newWindow: true, size: [1100, 760] })
+    return { ok: true, output: { opened: true } }
+  } catch (e) {
+    return { error: { code: 'OPEN_FAILED', message: String(e && e.message || e) } }
+  }
+})
+
+// 第二个实例收到 kind 请求时只显示自己，提示用户在此窗口登录并打开同一篇笔记。
+win.on('request', (req) => {
+  if (req && req.kind === 'open-second-window') win.show()
 })
 
 // 启动：刷新用户态与笔记列表（数据全部在后端 SQLite）

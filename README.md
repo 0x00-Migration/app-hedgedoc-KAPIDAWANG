@@ -21,7 +21,7 @@
 - **后端 SQLite 持久化**：账号、会话、笔记、上传元数据都存在落盘的 SQLite 数据库里（`bun:sqlite`；Node 回退 `node:sqlite`），库文件和上传目录都在 `$ACDE_APP_DATA`。浏览器 `localStorage` 只保存登录 token，不再镜像业务数据。关闭应用重开，数据都还在；后端是唯一数据源，不依赖浏览器缓存。
   - 为什么不用 npm 的 `sqlite3`：`acdev 1.2.3` 系列明确拒绝 V8 API 原生插件（见 acdev 自带 `guide/backend.md`），写入 `package.json` 会让 `acdev check/build/dev` 直接失败。`bun:sqlite` 是 Bun 内置的原生 SQLite 绑定，是真正的落盘关系数据库。
   - Markdown 渲染器只有一份 `src/markdown.js`，前端预览与后端发布页/幻灯片共用，避免两份副本改一处漏一处。
-  - 版本口径：本地开发可用 `acdev 1.2.3`，CI 用 `1.2.3-ces.7`（见 `.github/workflows/check.yml`）；两者 API 兼容，`.acde-sdk` 已随 CI 版本对齐。
+  - 版本口径：本地开发、CI 与随包 SDK 已统一为官方稳定版 acdev 1.2.3（已用 `acdev sdk update` 对齐 `.acde-sdk`），无版本口径差异。
   - 启动时按序执行 `backend/migrations/*.sql` 并将版本记录到 `schema_migrations` 表；`backend/models/schema.sql` 是数据模型的权威定义。
 - **图片存应用数据目录**：上传的图片经后端 `/api/upload` 写入 `$ACDE_APP_DATA/uploads`（单个文件 ≤ 8MB），笔记里插入 `![文件名](/uploads/...)`，重开仍在。
 - **只读发布页由后端模板渲染**：点「只读发布页」，后端读取随包携带的 `backend/templates/publish.html`，替换标题、用共享 Markdown 渲染器生成正文后返回 HTML，前端在应用内直接展示，点「关闭」返回。不依赖系统弹窗，适配 Dopame OS 应用窗口环境。
@@ -59,7 +59,7 @@
 ### 2. 两个窗口编辑同一篇笔记，内容实时同步
 
 1. 保持第一个窗口开着，并打开该笔记。
-2. 从启动器再次打开 HedgeDoc，得到第二个窗口；登录后打开**同一篇**笔记（左侧列表中标题相同的那条）。
+2. 调用总管动作 `open_second_window`（评测 Agent 执行 `acdev action hedgedoc open_second_window '{}'`；或让总管执行该动作），得到第二个 HedgeDoc 窗口；在新窗口登录并打开**同一篇**笔记（左侧列表中标题相同的那条）。这是可靠入口，不依赖从启动器重复点击。
 3. 在第一个窗口的编辑框末尾追加一行文字（例如 `同步测试ABC`），把鼠标移出编辑框（点一下预览区）。
 4. 不刷新第二个窗口，等待约 2 秒。
 
@@ -110,8 +110,8 @@
 
 页面控件均使用原生元素并带可读名称，状态变化以文字呈现，便于总管按语义读取和操作：
 
-- 按钮：「登录 / 注册」「退出」「注册并进入」「登录」「+ 新建笔记」「只读发布页」「幻灯片模式」「🖼 上传图片」「上一页」「下一页」「退出（幻灯片）」「关闭（发布页）」。
-- 输入框：「用户名」「密码」「笔记标题」，编辑框占位符「用 Markdown 写笔记…」。
+- 按钮：「登录 / 注册」「退出」「注册并进入」「登录」「+ 新建笔记」「只读发布页」「幻灯片模式」「🖼 上传图片」「上一页」「下一页」「退出」（幻灯片模式内）「关闭」（发布页内）。
+- 输入框（aria-label）：「用户名」「密码」「笔记标题」「Markdown 编辑器」（占位符「# 用 Markdown 写笔记…」）。
 - 笔记列表项显示标题与时间，可直接点选。
 - 状态栏文字反馈：「就绪」「编辑中…」「已保存 · 时间」「已同步其他窗口的修改」「图片已上传」「上传失败：…」等。
 
@@ -119,7 +119,7 @@
 
 ## 八、总管能调用
 
-`acde.config.jsonc` 声明了 4 个动作，页面在模块加载时用 `acde:actions` 的 `handle()` 注册处理函数，总管（或 `acdev action hedgedoc <动作> <参数>`）即可调用。
+`acde.config.jsonc` 声明了 5 个动作，页面在模块加载时用 `acde:actions` 的 `handle()` 注册处理函数，总管（或 `acdev action hedgedoc <动作> <参数>`）即可调用。
 
 | 动作名 | 对应核心任务 | 测试数据 | 预期结果 |
 |---|---|---|---|
@@ -127,8 +127,9 @@
 | `read_note` | 第 1 条（读笔记） | `{"id":"<实际id>"}` | `{ok:true, output:{id,title,content,owner,updated_at,revision}}` |
 | `create_note` | 第 1 条（新建笔记） | `{"title":"动作测试"}` | `{ok:true, output:{id,title}}`，返回新笔记 id，左侧列表出现该标题 |
 | `render_publish` | 第 4 条（只读发布页） | `{"id":"<实际id>"}` | `{ok:true, output:{html:"<!doctype html>…"}}`，HTML 中标题已替换、正文已渲染，无编辑控件 |
+| `open_second_window` | 第 2 条（多窗口同步） | 无参数 | `{ok:true, output:{opened:true}}`，出现第二个 HedgeDoc 窗口；若平台拒绝开窗则返回 `{error:{code:OPEN_FAILED}}` |
 
-> 注意：4 个动作（`list_notes`、`read_note`、`create_note`、`render_publish`）都需要前端已登录（token 存在 `localStorage` 的 `hedgedoc_token`）；未登录时返回 `{error:{code:NOT_AUTHENTICATED,…}}`。调用前先在页面里用 `tester` / `123456` 登录。
+> 注意：`list_notes`、`read_note`、`create_note`、`render_publish` 需要前端已登录（token 存在 `localStorage` 的 `hedgedoc_token`）；未登录时返回 `{error:{code:NOT_AUTHENTICATED,…}}`。调用前先在页面里用 `tester` / `123456` 登录。`open_second_window` 不要求登录，但新窗口需手动登录并打开同一篇笔记才能看到同步。
 
 ## 九、AI 工具
 
@@ -136,8 +137,8 @@
 
 ## 十、已知问题与边界
 
-- 多窗口同步依赖 Dopame OS 允许同时打开两个 HedgeDoc 窗口（`multiple: true` 已声明）；若系统只保留单窗口，请先在启动器中打开第二个实例。
+- 多窗口同步通过 `multiple: true` 与 `open_second_window` 动作（内部 `acde:open` 显式 `newWindow:true`）打开第二个应用实例；未依赖启动器重复点击。若平台不允许新窗口，动作返回 `OPEN_FAILED`，此时第 2 条核心功能无法完成，需在 guest 实测确认。
 - 数据持久化由后端 SQLite 负责（库文件 `$ACDE_APP_DATA/hedgedoc.sqlite`）。同名账号在不同窗口同时编辑时以「最后写入 + revision 冲突重载」策略处理：另一个窗口保存后，本窗口会检测到更新的 revision 并同步覆盖。
 - 图片上传单个文件 ≤ 8MB，超出会返回 413，状态栏提示「上传失败」；只接受 png/jpg/gif/webp/svg/ico 扩展名。
 - 这是面向清单核心功能的轻量实现，不是原 HedgeDoc 的完整功能移植（不含团队、权限、插件等）。
-- 按 acdev 1.2.3 的要求使用 Bun 内置的 `bun:sqlite`（Node 回退 `node:sqlite`）而非 npm `sqlite3`；后者是 V8 原生插件，会被 `acdev check/build/dev` 拒绝。
+- 按 acdev 1.2.3（官方稳定版）的要求使用 Bun 内置的 `bun:sqlite`（Node 回退 `node:sqlite`）而非 npm `sqlite3`；后者是 V8 原生插件，会被 `acdev check/build/dev` 拒绝。

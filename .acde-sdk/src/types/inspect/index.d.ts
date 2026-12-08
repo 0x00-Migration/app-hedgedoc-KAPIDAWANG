@@ -31,14 +31,6 @@ export interface InspectWindow {
   readonly topmost?: boolean
 }
 
-export interface InspectOrigin {
-  readonly window: number
-  readonly kind: InspectWindow['kind'] | 'lock'
-  readonly app: string | null
-  readonly vouched: boolean
-  readonly shown: 'tree' | 'title'
-}
-
 export interface InspectMatch extends InspectNode {
   readonly tag: string
   readonly visible: boolean
@@ -99,13 +91,7 @@ export interface AcdeInspect {
     find?: string
     tree?: boolean
     offscreen?: boolean
-  }): Promise<{
-    text: string
-    windows: InspectWindow[]
-    trees: Record<string, InspectNode[]>
-    origin?: Readonly<Partial<Record<string, InspectOrigin>>>
-  }>
-  preview(window: number): Promise<void>
+  }): Promise<{ text: string; windows: InspectWindow[]; trees: Record<string, InspectNode[]> }>
   act(ref: string, action: InspectAction, arg?: InspectArg): Promise<{ ok: boolean; text: string }>
   run(
     steps: readonly { ref: string; action: InspectAction; text?: InspectArg }[],

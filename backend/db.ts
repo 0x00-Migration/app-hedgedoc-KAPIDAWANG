@@ -15,10 +15,15 @@ try {
 // backend.files 条目按项目相对路径复制：backend/migrations → <bundle>/backend/migrations。
 // 开发时 import.meta.dir = 项目根，打包后 = .acde/backend，两者都需再拼一层 backend。
 const ROOT = join(import.meta.dir, 'backend')
-// 首选 acdev 提供的应用数据目录；若该文件系统拒绝 SQLite 建库（如部分 Windows
-// 过滤驱动），逐个尝试候选目录，最后回退到系统临时目录，保证后端始终可用。
+// 多窗口（package.json multiple:true）时每个窗口后端跑在各自的 bwrap 里，
+// ACDE_APP_DATA 与 apps/hedgedoc 都是各自 tmpfs 隔离的，各写一份 DB 会导致
+// 账号/笔记/同步全部互相不可见。acdev 把 storage/app-hedgedoc 从 acfs 显式
+// bind 到每个窗口，是唯一跨窗口共享且持久的目录，必须首选它。
+// 若该文件系统拒绝 SQLite 建库（如部分 Windows 过滤驱动），再逐个回退到
+// 应用数据目录与系统临时目录，保证后端始终可用。
 function initDb() {
   const candidates = [
+    join(homedir(), '.local', 'share', 'acde', 'storage', 'app-hedgedoc'),
     process.env.ACDE_APP_DATA,
     join(homedir(), '.local', 'share', 'acde', 'apps', 'hedgedoc'),
     join(tmpdir(), 'hedgedoc-data'),
