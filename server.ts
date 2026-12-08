@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto'
 import { writeFileSync, readFileSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { all, get, run, DATA, UPLOADS, ROOT } from './backend/db.ts'
-import { render } from './backend/markdown.js'
+import { render } from './src/markdown.js'
 
 interface Note {
   id: string

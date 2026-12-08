@@ -19,7 +19,9 @@
 - **单页应用 + 内置后端**：`index.html` + `src/app.js` + `server.ts`（Bun）。所有代码、静态资源都在仓库里，用相对路径，无 `C:\...` 绝对路径。
 - **注册即进入**：填用户名、密码点「注册并进入」，自动登录并创建第一篇笔记，直接进编辑器，不用再单独登录。
 - **后端 SQLite 持久化**：账号、会话、笔记、上传元数据都存在落盘的 SQLite 数据库里（`bun:sqlite`；Node 回退 `node:sqlite`），库文件和上传目录都在 `$ACDE_APP_DATA`。浏览器 `localStorage` 只保存登录 token，不再镜像业务数据。关闭应用重开，数据都还在；后端是唯一数据源，不依赖浏览器缓存。
-  - 为什么不用 npm 的 `sqlite3`：`acdev 1.2.3` 明确拒绝 V8 API 原生插件（见 acdev 自带 `guide/backend.md`），写入 `package.json` 会让 `acdev check/build/dev` 直接失败。`bun:sqlite` 是 Bun 内置的原生 SQLite 绑定，是真正的落盘关系数据库。
+  - 为什么不用 npm 的 `sqlite3`：`acdev 1.2.3` 系列明确拒绝 V8 API 原生插件（见 acdev 自带 `guide/backend.md`），写入 `package.json` 会让 `acdev check/build/dev` 直接失败。`bun:sqlite` 是 Bun 内置的原生 SQLite 绑定，是真正的落盘关系数据库。
+  - Markdown 渲染器只有一份 `src/markdown.js`，前端预览与后端发布页/幻灯片共用，避免两份副本改一处漏一处。
+  - 版本口径：本地开发可用 `acdev 1.2.3`，CI 用 `1.2.3-ces.7`（见 `.github/workflows/check.yml`）；两者 API 兼容，`.acde-sdk` 已随 CI 版本对齐。
   - 启动时按序执行 `backend/migrations/*.sql` 并将版本记录到 `schema_migrations` 表；`backend/models/schema.sql` 是数据模型的权威定义。
 - **图片存应用数据目录**：上传的图片经后端 `/api/upload` 写入 `$ACDE_APP_DATA/uploads`（单个文件 ≤ 8MB），笔记里插入 `![文件名](/uploads/...)`，重开仍在。
 - **只读发布页由后端模板渲染**：点「只读发布页」，后端读取随包携带的 `backend/templates/publish.html`，替换标题、用共享 Markdown 渲染器生成正文后返回 HTML，前端在应用内直接展示，点「关闭」返回。不依赖系统弹窗，适配 Dopame OS 应用窗口环境。

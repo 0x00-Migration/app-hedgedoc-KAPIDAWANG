@@ -20,7 +20,7 @@
   "backend": {
     "entry": "server.ts",
     // 运行时读取的目录随包带上（用 import.meta.dir 读，不用 process.cwd()）
-    "files": ["backend/markdown.js", "backend/models", "backend/migrations", "backend/templates"]
+    "files": ["backend/models", "backend/migrations", "backend/templates"]
   },
   // 总管（agent）可调用的动作：页面用 acde:actions 的 handle 应答
   "actions": [

@@ -4,6 +4,12 @@ import { actions } from 'acde:actions'
 const $ = (id) => document.getElementById(id)
 const TOKEN_KEY = 'hedgedoc_token'
 let token = localStorage.getItem(TOKEN_KEY) || ''
+// agent 动作可能在模块变量初始化后才触发，调用时从 localStorage 重新取，避免误判未登录
+function ensureToken() {
+  const stored = localStorage.getItem(TOKEN_KEY) || ''
+  if (stored && stored !== token) token = stored
+  return token
+}
 let notes = []
 let current = null
 let revision = 0
@@ -12,6 +18,7 @@ let slides = []
 let slideIndex = 0
 
 function api(path, options = {}) {
+  ensureToken()
   const sep = path.includes('?') ? '&' : '?'
   const url = path + (token ? sep + 'token=' + encodeURIComponent(token) : '')
   return fetch(url, options).then(async (r) => {
@@ -334,7 +341,7 @@ document.addEventListener('mouseup', () => { caretDragging = false })
 
 // 总管可调用动作：必须在模块加载时注册（不能放进异步启动函数），否则 10 秒内检测不到
 actions.handle('list_notes', async () => {
-  if (!token) return { error: { code: 'NOT_AUTHENTICATED', message: '请先登录' } }
+  if (!ensureToken()) return { error: { code: 'NOT_AUTHENTICATED', message: '请先登录' } }
   try {
     return { ok: true, output: { notes: (await api('/api/notes')).notes } }
   } catch (e) {
@@ -342,7 +349,7 @@ actions.handle('list_notes', async () => {
   }
 })
 actions.handle('read_note', async ({ id }) => {
-  if (!token) return { error: { code: 'NOT_AUTHENTICATED', message: '请先登录' } }
+  if (!ensureToken()) return { error: { code: 'NOT_AUTHENTICATED', message: '请先登录' } }
   try {
     return { ok: true, output: await api('/api/notes/' + id) }
   } catch (e) {
@@ -350,7 +357,7 @@ actions.handle('read_note', async ({ id }) => {
   }
 })
 actions.handle('create_note', async ({ title }) => {
-  if (!token) return { error: { code: 'NOT_AUTHENTICATED', message: '请先登录' } }
+  if (!ensureToken()) return { error: { code: 'NOT_AUTHENTICATED', message: '请先登录' } }
   try {
     const n = await api('/api/notes', {
       method: 'POST',
@@ -364,7 +371,7 @@ actions.handle('create_note', async ({ title }) => {
   }
 })
 actions.handle('render_publish', async ({ id }) => {
-  if (!token) return { error: { code: 'NOT_AUTHENTICATED', message: '请先登录' } }
+  if (!ensureToken()) return { error: { code: 'NOT_AUTHENTICATED', message: '请先登录' } }
   try {
     return { ok: true, output: await api('/api/publish/' + id) }
   } catch (e) {
