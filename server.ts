@@ -178,7 +178,7 @@ export default {
       const note = get('SELECT title, content FROM notes WHERE id=?', publishMatch[1])
       if (!note) return json({ error: 'not found' }, 404)
       const html = template('publish.html')
-        .replace('{{TITLE}}', note.title.replace(/[&<>"]/g, (c: string) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!)))
+        .replaceAll('{{TITLE}}', note.title.replace(/[&<>"]/g, (c: string) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!)))
         .replace('{{BODY}}', render(note.content))
       return json({ html })
     }

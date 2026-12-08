@@ -262,16 +262,23 @@ $('publishBtn').onclick = async () => {
 }
 $('publishClose').onclick = () => $('publish').classList.remove('show')
 
-// 幻灯片模式：按空行分割 Markdown 为多页
-$('slidesBtn').onclick = () => {
-  const md = $('editor').value || '# 空笔记\n暂无内容'
-  slides = md.split(/\n\s*\n/).filter(Boolean)
-  slideIndex = 0
-  showSlide()
-  $('slides').classList.add('show')
+// 幻灯片模式：由后端按空行分页、套 slides.html 模板渲染后返回；前端只做翻页展示
+$('slidesBtn').onclick = async () => {
+  if (!current) return
+  try {
+    const data = await api('/api/slides/' + current.id)
+    const doc = new DOMParser().parseFromString(data.html, 'text/html')
+    slides = Array.from(doc.querySelectorAll('section.slide')).map((s) => s.innerHTML)
+    if (!slides.length) slides = ['<p>暂无内容</p>']
+    slideIndex = 0
+    showSlide()
+    $('slides').classList.add('show')
+  } catch (e) {
+    $('status').textContent = '幻灯片生成失败：' + e.message
+  }
 }
 function showSlide() {
-  $('slideContent').innerHTML = render(slides[slideIndex] || '')
+  $('slideContent').innerHTML = slides[slideIndex] || ''
   $('slideNum').textContent = (slideIndex + 1) + ' / ' + slides.length
 }
 $('slidePrev').onclick = () => { if (slideIndex > 0) { slideIndex--; showSlide() } }
@@ -335,6 +342,7 @@ actions.handle('list_notes', async () => {
   }
 })
 actions.handle('read_note', async ({ id }) => {
+  if (!token) return { error: { code: 'NOT_AUTHENTICATED', message: '请先登录' } }
   try {
     return { ok: true, output: await api('/api/notes/' + id) }
   } catch (e) {
@@ -356,6 +364,7 @@ actions.handle('create_note', async ({ title }) => {
   }
 })
 actions.handle('render_publish', async ({ id }) => {
+  if (!token) return { error: { code: 'NOT_AUTHENTICATED', message: '请先登录' } }
   try {
     return { ok: true, output: await api('/api/publish/' + id) }
   } catch (e) {

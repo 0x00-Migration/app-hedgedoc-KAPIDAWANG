@@ -23,7 +23,7 @@
   - 启动时按序执行 `backend/migrations/*.sql` 并将版本记录到 `schema_migrations` 表；`backend/models/schema.sql` 是数据模型的权威定义。
 - **图片存应用数据目录**：上传的图片经后端 `/api/upload` 写入 `$ACDE_APP_DATA/uploads`（单个文件 ≤ 8MB），笔记里插入 `![文件名](/uploads/...)`，重开仍在。
 - **只读发布页由后端模板渲染**：点「只读发布页」，后端读取随包携带的 `backend/templates/publish.html`，替换标题、用共享 Markdown 渲染器生成正文后返回 HTML，前端在应用内直接展示，点「关闭」返回。不依赖系统弹窗，适配 Dopame OS 应用窗口环境。
-- **幻灯片由后端模板渲染**：`/api/slides/:id` 按空行分页后套 `backend/templates/slides.html` 返回。
+- **幻灯片由后端模板渲染**：点「幻灯片模式」，前端调 `/api/slides/:id`，后端按空行分页、套 `backend/templates/slides.html` 渲染后返回各页 HTML；前端只负责翻页展示。
 - **退出登录彻底清空**：停止同步、清空笔记列表/编辑器/预览/状态、删除本地 token，回到干净未登录界面。
 
 ## 三、服务
