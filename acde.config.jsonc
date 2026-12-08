@@ -8,12 +8,57 @@
   "label": "HedgeDoc",
   // icon: a freedesktop icon name (application-x-executable, accessories-calculator �? or an .svg / .png in the project (like "icon.svg"),
   // copied into the package at build time.
-  "icon": "application-x-executable",
+  "icon": "icon.svg",
   "entry": "index.html",
+  "framework": "none",
+  // 多窗口同时打开：同步功能的两个窗口测试需要
+  "multiple": true,
   // capabilities: the system features the app uses. "fs": true gives the app's private folder and the folders the user
   // picks for it; name public places in fs.roots, and declaring one is what gives the app access to it:
   // "fs": { "roots": ["documents"] }
   // (desktop, documents, downloads, music, pictures, videos).
+  "backend": {
+    "entry": "server.ts",
+    // 运行时读取的目录随包带上（用 import.meta.dir 读，不用 process.cwd()）
+    "files": ["backend/markdown.js", "backend/models", "backend/migrations", "backend/templates"]
+  },
+  // 总管（agent）可调用的动作：页面用 acde:actions 的 handle 应答
+  "actions": [
+    {
+      "name": "list_notes",
+      "description": "列出当前登录用户可见的笔记（自己的和匿名的），按更新时间倒序",
+      "inputSchema": { "type": "object", "properties": {} },
+      "annotations": { "readOnly": true }
+    },
+    {
+      "name": "read_note",
+      "description": "按 id 读取一篇笔记的完整内容（标题、正文、修订号）",
+      "inputSchema": {
+        "type": "object",
+        "properties": { "id": { "type": "string", "description": "笔记 id" } },
+        "required": ["id"]
+      },
+      "annotations": { "readOnly": true }
+    },
+    {
+      "name": "create_note",
+      "description": "新建一篇笔记",
+      "inputSchema": {
+        "type": "object",
+        "properties": { "title": { "type": "string", "description": "笔记标题，可省略" } }
+      }
+    },
+    {
+      "name": "render_publish",
+      "description": "按 id 生成笔记的只读发布页 HTML（后端模板渲染）",
+      "inputSchema": {
+        "type": "object",
+        "properties": { "id": { "type": "string", "description": "笔记 id" } },
+        "required": ["id"]
+      },
+      "annotations": { "readOnly": true }
+    }
+  ],
   "capabilities": {},
   // optional: capabilities the app can run without; they are not imported statically but taken with
   // await import('acde:<name>'), which rejects where the platform lacks them.

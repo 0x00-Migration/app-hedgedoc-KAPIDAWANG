@@ -63,37 +63,37 @@
   <header>
     <h1>📝 HedgeDoc</h1>
     <span id="userLabel"></span>
-    <button id="authBtn">登录 / 注册</button>
+    <button id="authBtn" aria-label="登录或注册">登录 / 注册</button>
     <button id="logoutBtn" style="display:none">退出</button>
   </header>
 
   <div id="main">
     <aside id="sidebar">
       <h3>我的笔记</h3>
-      <div id="noteList"></div>
+      <div id="noteList" role="list" aria-label="笔记列表"></div>
       <button id="newNoteBtn" class="primary" style="width:100%; margin-top:10px">+ 新建笔记</button>
       <button id="publishBtn" style="width:100%; margin-top:6px">只读发布页</button>
       <button id="slidesBtn" style="width:100%; margin-top:6px">幻灯片模式</button>
     </aside>
     <div id="editor-area">
       <div id="toolbar">
-        <input id="titleInput" placeholder="笔记标题" />
+        <input id="titleInput" placeholder="笔记标题" aria-label="笔记标题" />
         <button id="uploadBtn">🖼 上传图片</button>
         <input type="file" id="fileInput" accept="image/*" hidden />
       </div>
       <div id="panes">
-        <textarea id="editor" placeholder="# 用 Markdown 写笔记…"></textarea>
+        <textarea id="editor" placeholder="# 用 Markdown 写笔记…" aria-label="Markdown 编辑器"></textarea>
         <div id="preview"></div>
       </div>
-      <div id="status">就绪</div>
+      <div id="status" role="status" aria-live="polite">就绪</div>
     </div>
   </div>
 
   <div id="login">
     <div class="card">
       <h2>登录 / 注册</h2>
-      <input id="loginUser" placeholder="用户名" />
-      <input id="loginPass" type="password" placeholder="密码" />
+      <input id="loginUser" placeholder="用户名" aria-label="用户名" />
+      <input id="loginPass" type="password" placeholder="密码" aria-label="密码" />
       <button id="doLogin" class="primary">登录</button>
       <button id="doRegister" class="primary">注册并进入</button>
       <p id="loginMsg"></p>

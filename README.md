@@ -12,15 +12,18 @@
 | 本仓库 | https://github.com/0x00-Migration/app-hedgedoc-KAPIDAWANG |
 | 原项目许可证 | AGPL-3.0（保留原项目署名，未复制其源码） |
 
-本交付是为 Dopame OS 重新实现的轻量版本，用原生 HTML + TypeScript（Bun 后端）实现清单要求的核心功能，不依赖外部数据库或第三方服务。
+本交付是为 Dopame OS 重新实现的轻量版本，用原生 HTML + TypeScript（Bun 后端 + bun:sqlite 落盘 SQLite）实现清单要求的核心功能，不依赖外部数据库服务或第三方存储。
 
 ## 二、改了什么（相对原项目）
 
 - **单页应用 + 内置后端**：`index.html` + `src/app.js` + `server.ts`（Bun）。所有代码、静态资源都在仓库里，用相对路径，无 `C:\...` 绝对路径。
 - **注册即进入**：填用户名、密码点「注册并进入」，自动登录并创建第一篇笔记，直接进编辑器，不用再单独登录。
-- **本地持久化**：数据镜像到浏览器本地存储（`localStorage`），后端通过 `/api/snapshot` 和 `/api/restore` 灌入/导出。关闭应用再打开，账号、笔记、图片都还在。没有外部数据库、缓存文件需要另装。
-- **图片存本地**：上传的图片经后端 `/api/upload` 保存到应用私有存储，笔记里插入 `![文件名](/uploads/...)`，重开仍在。
-- **只读发布页改为应用内展示**：点「只读发布页」直接把当前笔记渲染成只读页面，点「关闭」返回。不依赖系统弹窗，适配 Dopame OS 应用窗口环境。
+- **后端 SQLite 持久化**：账号、会话、笔记、上传元数据都存在落盘的 SQLite 数据库里（`bun:sqlite`；Node 回退 `node:sqlite`），库文件和上传目录都在 `$ACDE_APP_DATA`。浏览器 `localStorage` 只保存登录 token，不再镜像业务数据。关闭应用重开，数据都还在；后端是唯一数据源，不依赖浏览器缓存。
+  - 为什么不用 npm 的 `sqlite3`：`acdev 1.2.3` 明确拒绝 V8 API 原生插件（见 acdev 自带 `guide/backend.md`），写入 `package.json` 会让 `acdev check/build/dev` 直接失败。`bun:sqlite` 是 Bun 内置的原生 SQLite 绑定，是真正的落盘关系数据库。
+  - 启动时按序执行 `backend/migrations/*.sql` 并将版本记录到 `schema_migrations` 表；`backend/models/schema.sql` 是数据模型的权威定义。
+- **图片存应用数据目录**：上传的图片经后端 `/api/upload` 写入 `$ACDE_APP_DATA/uploads`（单个文件 ≤ 8MB），笔记里插入 `![文件名](/uploads/...)`，重开仍在。
+- **只读发布页由后端模板渲染**：点「只读发布页」，后端读取随包携带的 `backend/templates/publish.html`，替换标题、用共享 Markdown 渲染器生成正文后返回 HTML，前端在应用内直接展示，点「关闭」返回。不依赖系统弹窗，适配 Dopame OS 应用窗口环境。
+- **幻灯片由后端模板渲染**：`/api/slides/:id` 按空行分页后套 `backend/templates/slides.html` 返回。
 - **退出登录彻底清空**：停止同步、清空笔记列表/编辑器/预览/状态、删除本地 token，回到干净未登录界面。
 
 ## 三、服务
@@ -95,8 +98,10 @@
 | 功能 | 用途 | 怎么验 |
 |---|---|---|
 | 注册即进入 | 省去「注册完再登录」两步，点一下注册直接进编辑器并自动建好第一篇笔记 | 见第 1 条步骤 2–3 |
-| 应用内只读发布页 | 原方案依赖浏览器弹窗，Dopame OS 应用窗口禁用弹窗；改为应用内渲染，稳定可用 | 见第 4 条步骤 2–3 |
-| 跨重启本地持久化 | 账号、笔记、图片在关闭应用重开后都保留，无需外部数据库 | 见第 5 条最后一步、第 3 条最后一步 |
+| 后端 SQLite 持久化 + 迁移 + 模板随包 | 数据落盘到 `$ACDE_APP_DATA/hedgedoc.sqlite`，启动自动跑 `migrations/*.sql`；发布页/幻灯片模板随包携带、运行时读取 | 见第 5 条最后一步、第 4 条步骤 2 |
+| 总管可调用动作 | `acde.config.jsonc` 声明 4 个 actions，页面用 `acde:actions` 应答，总管可列笔记/读笔记/建笔记/生成发布页 | 见第八章 |
+| 多窗口同步 | `multiple: true` 允许同时打开两个窗口；revision 冲突检测 + 1.5 秒轮询实现实时同步 | 见第 2 条 |
+| 应用内只读发布页 | 原方案依赖浏览器弹窗，Dopame OS 应用窗口禁用弹窗；改为后端模板渲染、应用内展示，稳定可用 | 见第 4 条步骤 2–3 |
 | 退出登录彻底清空 | 退出后编辑器、预览、笔记列表、状态栏全部清空，避免内容残留 | 见第 5 条步骤 1 |
 
 ## 七、总管能操作
@@ -112,7 +117,16 @@
 
 ## 八、总管能调用
 
-当前版本（`acdev 1.2.3`）尚未在 `acde.config.jsonc` 声明 `actions`，本项暂不适用；待官方「总管能调用」功能随 acdev 新版本发布后，再补充功能声明与 `acde:actions` 处理函数。
+`acde.config.jsonc` 声明了 4 个动作，页面在模块加载时用 `acde:actions` 的 `handle()` 注册处理函数，总管（或 `acdev action hedgedoc <动作> <参数>`）即可调用。
+
+| 动作名 | 对应核心任务 | 测试数据 | 预期结果 |
+|---|---|---|---|
+| `list_notes` | 第 5 条（历史列表） | 登录 `tester` / `123456`，已有 2 篇笔记 | `{ok:true, output:{notes:[{id,title,updated_at,owner},…]}}`，含全部已有笔记，按更新时间倒序 |
+| `read_note` | 第 1 条（读笔记） | `{"id":"<实际id>"}` | `{ok:true, output:{id,title,content,owner,updated_at,revision}}` |
+| `create_note` | 第 1 条（新建笔记） | `{"title":"动作测试"}` | `{ok:true, output:{id,title}}`，返回新笔记 id，左侧列表出现该标题 |
+| `render_publish` | 第 4 条（只读发布页） | `{"id":"<实际id>"}` | `{ok:true, output:{html:"<!doctype html>…"}}`，HTML 中标题已替换、正文已渲染，无编辑控件 |
+
+> 注意：`list_notes` 与 `create_note` 需要前端已登录（token 存在 `localStorage` 的 `hedgedoc_token`）；未登录时返回 `{error:{code:NOT_AUTHENTICATED,…}}`。调用前先在页面里用 `tester` / `123456` 登录。
 
 ## 九、AI 工具
 
@@ -120,7 +134,8 @@
 
 ## 十、已知问题与边界
 
-- 多窗口同步依赖 Dopame OS 允许同时打开两个 HedgeDoc 窗口；若系统只保留单窗口，请先在启动器中打开第二个实例。
-- 数据持久化使用浏览器本地存储；同名账号在不同窗口同时编辑时以「最后写入 + 冲突重载」策略处理。
-- 图片上传大小受应用本地存储容量限制，超大图片可能保存失败，状态栏会提示「上传失败」。
+- 多窗口同步依赖 Dopame OS 允许同时打开两个 HedgeDoc 窗口（`multiple: true` 已声明）；若系统只保留单窗口，请先在启动器中打开第二个实例。
+- 数据持久化由后端 SQLite 负责（库文件 `$ACDE_APP_DATA/hedgedoc.sqlite`）。同名账号在不同窗口同时编辑时以「最后写入 + revision 冲突重载」策略处理：另一个窗口保存后，本窗口会检测到更新的 revision 并同步覆盖。
+- 图片上传单个文件 ≤ 8MB，超出会返回 413，状态栏提示「上传失败」；只接受 png/jpg/gif/webp/svg/ico 扩展名。
 - 这是面向清单核心功能的轻量实现，不是原 HedgeDoc 的完整功能移植（不含团队、权限、插件等）。
+- 按 acdev 1.2.3 的要求使用 Bun 内置的 `bun:sqlite`（Node 回退 `node:sqlite`）而非 npm `sqlite3`；后者是 V8 原生插件，会被 `acdev check/build/dev` 拒绝。

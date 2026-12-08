@@ -1,8 +1,8 @@
 import { render } from './markdown.js'
+import { actions } from 'acde:actions'
 
 const $ = (id) => document.getElementById(id)
 const TOKEN_KEY = 'hedgedoc_token'
-const DB_KEY = 'hedgedoc_db'
 let token = localStorage.getItem(TOKEN_KEY) || ''
 let notes = []
 let current = null
@@ -21,35 +21,7 @@ function api(path, options = {}) {
   })
 }
 
-// ---- 持久化：把后端完整状态镜像到 localStorage，启动时灌回后端 ----
-function saveSnapshot() {
-  return fetch('/api/snapshot')
-    .then((r) => r.json())
-    .then((data) => {
-      try {
-        localStorage.setItem(DB_KEY, JSON.stringify(data))
-      } catch (e) {
-        // 存储超额时告警，但不影响当前会话的正常使用
-        console.warn('snapshot too large', e)
-      }
-    })
-    .catch(() => {})
-}
-
-async function restoreSnapshot() {
-  const raw = localStorage.getItem(DB_KEY)
-  if (!raw) return
-  try {
-    const data = JSON.parse(raw)
-    if (!data || (!data.notes && !data.users)) return
-    await fetch('/api/restore', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data),
-    })
-  } catch (e) {
-    console.warn('restore failed', e)
-  }
-}
-// ---------------------------------------------------------------------
+// 数据存储完全由后端 SQLite 负责；localStorage 只保留登录 token（对应 sessions 表）。
 
 function showLogin(show) { $('login').classList.toggle('show', show) }
 
@@ -99,9 +71,11 @@ async function loadNotes() {
 function renderNoteList() {
   $('noteList').innerHTML = ''
   for (const n of notes) {
-    const div = document.createElement('div')
+    const div = document.createElement('button')
     div.className = 'note-item' + (current && current.id === n.id ? ' active' : '')
-    div.textContent = (n.title || '未命名') + '  ' + new Date(n.updatedAt).toLocaleString()
+    div.type = 'button'
+    div.textContent = (n.title || '未命名') + '  ' + new Date(n.updated_at).toLocaleString()
+    div.setAttribute('aria-label', '打开笔记：' + (n.title || '未命名'))
     div.onclick = () => openNote(n.id)
     $('noteList').appendChild(div)
   }
@@ -146,7 +120,6 @@ async function saveNow() {
     current.title = data.title
     $('status').textContent = '已保存 · ' + new Date().toLocaleTimeString()
     renderNoteList()
-    saveSnapshot()
   } catch (e) {
     if (e.message === 'conflict') {
       const note = await api('/api/notes/' + current.id)
@@ -174,7 +147,6 @@ function startPolling() {
         revision = note.revision
         renderPreview()
         $('status').textContent = '已同步其他窗口的修改'
-        saveSnapshot()
       }
     } catch {}
   }, 1500)
@@ -188,7 +160,6 @@ $('newNoteBtn').onclick = async () => {
     })
     await loadNotes()
     openNote(note.id)
-    saveSnapshot()
   } catch (e) {
     $('status').textContent = '新建失败：' + e.message
   }
@@ -224,7 +195,6 @@ $('doRegister').onclick = async () => {
     })
     await loadNotes()
     openNote(note.id)
-    saveSnapshot()
   } catch (e) { $('loginMsg').textContent = e.message }
 }
 $('doLogin').onclick = async () => {
@@ -249,7 +219,6 @@ $('doLogin').onclick = async () => {
       await loadNotes()
       openNote(note.id)
     }
-    saveSnapshot()
   } catch (e) { $('loginMsg').textContent = e.message }
 }
 $('logoutBtn').onclick = () => {
@@ -279,14 +248,18 @@ $('fileInput').onchange = async () => {
   } catch (e) { $('status').textContent = '上传失败：' + e.message }
 }
 
-// 只读发布页：把当前笔记渲染成只读页面展示（不依赖弹窗，应用内直接看）
-function showPublish() {
-  const title = $('titleInput').value || '未命名笔记'
-  $('publishTitle').textContent = title
-  $('publishBody').innerHTML = render($('editor').value || '_（空笔记）_')
-  $('publish').classList.add('show')
+// 只读发布页：由后端套模板并渲染 Markdown，前端只负责展示
+$('publishBtn').onclick = async () => {
+  if (!current) return
+  try {
+    const data = await api('/api/publish/' + current.id)
+    $('publishTitle').textContent = $('titleInput').value || '未命名笔记'
+    $('publishBody').innerHTML = data.html
+    $('publish').classList.add('show')
+  } catch (e) {
+    $('status').textContent = '发布页生成失败：' + e.message
+  }
 }
-$('publishBtn').onclick = showPublish
 $('publishClose').onclick = () => $('publish').classList.remove('show')
 
 // 幻灯片模式：按空行分割 Markdown 为多页
@@ -352,9 +325,46 @@ document.addEventListener('mousemove', (ev) => {
 })
 document.addEventListener('mouseup', () => { caretDragging = false })
 
-// 启动：先恢复持久化快照，再刷新用户态与笔记列表
+// 总管可调用动作：必须在模块加载时注册（不能放进异步启动函数），否则 10 秒内检测不到
+actions.handle('list_notes', async () => {
+  if (!token) return { error: { code: 'NOT_AUTHENTICATED', message: '请先登录' } }
+  try {
+    return { ok: true, output: { notes: (await api('/api/notes')).notes } }
+  } catch (e) {
+    return { error: { code: 'REQUEST_FAILED', message: e.message } }
+  }
+})
+actions.handle('read_note', async ({ id }) => {
+  try {
+    return { ok: true, output: await api('/api/notes/' + id) }
+  } catch (e) {
+    return { error: { code: 'NOT_FOUND', message: e.message } }
+  }
+})
+actions.handle('create_note', async ({ title }) => {
+  if (!token) return { error: { code: 'NOT_AUTHENTICATED', message: '请先登录' } }
+  try {
+    const n = await api('/api/notes', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title: title || '未命名笔记', content: '' }),
+    })
+    await loadNotes()
+    return { ok: true, output: { id: n.id, title: n.title } }
+  } catch (e) {
+    return { error: { code: 'CREATE_FAILED', message: e.message } }
+  }
+})
+actions.handle('render_publish', async ({ id }) => {
+  try {
+    return { ok: true, output: await api('/api/publish/' + id) }
+  } catch (e) {
+    return { error: { code: 'NOT_FOUND', message: e.message } }
+  }
+})
+
+// 启动：刷新用户态与笔记列表（数据全部在后端 SQLite）
 ;(async () => {
-  await restoreSnapshot()
   await refreshUser()
   await loadNotes()
 })()
