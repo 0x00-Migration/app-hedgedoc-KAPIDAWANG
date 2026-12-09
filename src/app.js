@@ -4,6 +4,80 @@ import { open } from 'acde:open'
 import win from 'acde:window'
 
 const $ = (id) => document.getElementById(id)
+
+// ---- 鼠标选择文本兼容修复（Dopame 浏览器）----
+// 实测该浏览器点击普通文本框只会聚焦，光标不随鼠标移动、也无法拖选文字（键盘方向键与 Ctrl+A 正常）。
+// 用 canvas 按实际字体测量文字宽度，把鼠标横坐标换算成字符下标，
+// 手动实现：单击定位光标 / 拖动选择 / 双击选词 / 三击全选。
+function enableClickCaret(el) {
+  if (!el || el._clickCaretFixed) return
+  el._clickCaretFixed = true
+  const canvas = document.createElement('canvas')
+  const ctx = canvas.getContext('2d')
+  let dragging = false
+  let anchor = 0
+
+  function idxFromClientX(clientX) {
+    try {
+      const cs = getComputedStyle(el)
+      ctx.font = cs.font || ((parseFloat(cs.fontSize) || 16) + 'px ' + (cs.fontFamily || 'sans-serif'))
+      const padL = parseFloat(cs.paddingLeft) || 0
+      const borderL = parseFloat(cs.borderLeftWidth) || 0
+      const x = clientX - el.getBoundingClientRect().left - padL - borderL + el.scrollLeft
+      const v = el.value
+      const chars = Array.from(v)
+      let idx = v.length
+      let w = 0
+      for (let i = 0; i < chars.length; i++) {
+        w += ctx.measureText(chars[i]).width
+        if (w > x) { idx = chars.slice(0, i).join('').length; break }
+      }
+      return idx
+    } catch { return el.value.length }
+  }
+  function applySel(a, b) {
+    try { el.setSelectionRange(Math.min(a, b), Math.max(a, b)) } catch { }
+  }
+  function isText() {
+    return ['text', 'search', 'url', 'tel', 'password'].includes(String(el.type || 'text').toLowerCase())
+  }
+
+  el.addEventListener('mousedown', (ev) => {
+    if (ev.button !== 0 || !isText()) return
+    anchor = idxFromClientX(ev.clientX)
+    dragging = true
+    el.focus()
+    applySel(anchor, anchor)
+  }, true)
+
+  window.addEventListener('mousemove', (ev) => {
+    if (!dragging) return
+    applySel(anchor, idxFromClientX(ev.clientX))
+  }, true)
+  window.addEventListener('mouseup', () => { dragging = false }, true)
+
+  el.addEventListener('dblclick', (ev) => {
+    if (!isText()) return
+    const idx = idxFromClientX(ev.clientX)
+    const v = el.value
+    let s = idx, e = idx
+    while (s > 0 && /[A-Za-z0-9_]/.test(v[s - 1])) s--
+    while (e < v.length && /[A-Za-z0-9_]/.test(v[e])) e++
+    if (s === e) { s = 0; e = v.length }
+    applySel(s, e)
+  }, true)
+
+  el.addEventListener('click', (ev) => {
+    if (isText() && ev.detail >= 3) applySel(0, el.value.length)
+  }, true)
+}
+
+// 侧栏搜索框、工具栏标题框、登录输入框都补上鼠标光标修复
+enableClickCaret($('searchInput'))
+enableClickCaret($('titleInput'))
+enableClickCaret($('loginUser'))
+enableClickCaret($('loginPass'))
+
 const TOKEN_KEY = 'hedgedoc_token'
 let token = localStorage.getItem(TOKEN_KEY) || ''
 // agent 动作可能在模块变量初始化后才触发，调用时从 localStorage 重新取，避免误判未登录
