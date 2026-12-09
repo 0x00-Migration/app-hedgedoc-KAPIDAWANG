@@ -6,7 +6,7 @@
   "type": "app",
   "id": "hedgedoc",
   "label": "HedgeDoc",
-  // icon: a freedesktop icon name (application-x-executable, accessories-calculator �? or an .svg / .png in the project (like "icon.svg"),
+  // icon: a freedesktop icon name (application-x-executable, accessories-calculator … or an .svg / .png in the project (like "icon.svg"),
   // copied into the package at build time.
   "icon": "icon.svg",
   "entry": "index.html",
@@ -22,47 +22,145 @@
     // 运行时读取的目录随包带上（用 import.meta.dir 读，不用 process.cwd()）
     "files": ["backend/models", "backend/migrations", "backend/templates"]
   },
-  // 总管（agent）可调用的动作：页面用 acde:actions 的 handle 应答
+  // 总管（agent）可调用的动作：页面用 acde:actions 的 handle 应答。
+  // 每个 handler 返回 {ok:true,output:{...}} 或 {error:{code,message}}；outputSchema 与返回形状一致。
   "actions": [
     {
       "name": "list_notes",
-      "description": "列出当前登录用户可见的笔记（自己的和匿名的），按更新时间倒序",
+      "description": "列出当前登录用户可见的笔记（自己的和匿名的），按更新时间倒序。参数：无。返回：{ok:true,output:{notes:[{id,title,updated_at,owner},…]}}",
       "inputSchema": { "type": "object", "properties": {} },
+      "outputSchema": { "type": "object", "properties": { "ok": { "type": "boolean" }, "output": { "type": "object", "properties": { "notes": { "type": "array" } } } } },
       "annotations": { "readOnly": true }
     },
     {
       "name": "read_note",
-      "description": "按 id 读取一篇笔记的完整内容（标题、正文、修订号）",
+      "description": "按 id 读取一篇笔记的完整内容。参数：id（非空字符串，仅字母/数字/下划线/连字符）。返回：{ok:true,output:{id,title,content,owner,updated_at,revision}}",
       "inputSchema": {
         "type": "object",
-        "properties": { "id": { "type": "string", "description": "笔记 id" } },
+        "properties": { "id": { "type": "string", "description": "笔记 id，^[A-Za-z0-9_-]+$" } },
         "required": ["id"]
       },
+      "outputSchema": { "type": "object", "properties": { "ok": { "type": "boolean" }, "output": { "type": "object", "properties": { "id": { "type": "string" }, "title": { "type": "string" }, "content": { "type": "string" }, "owner": { "type": "string" }, "updated_at": { "type": "number" }, "revision": { "type": "number" } } } } },
       "annotations": { "readOnly": true }
     },
     {
       "name": "create_note",
-      "description": "新建一篇笔记",
+      "description": "新建一篇笔记。参数：title（可选字符串，省略时用「未命名笔记」）。返回：{ok:true,output:{id,title}}",
       "inputSchema": {
         "type": "object",
         "properties": { "title": { "type": "string", "description": "笔记标题，可省略" } }
-      }
+      },
+      "outputSchema": { "type": "object", "properties": { "ok": { "type": "boolean" }, "output": { "type": "object", "properties": { "id": { "type": "string" }, "title": { "type": "string" } } } } }
     },
     {
       "name": "render_publish",
-      "description": "按 id 生成笔记的只读发布页 HTML（后端模板渲染）",
+      "description": "按 id 生成笔记的只读发布页 HTML（后端模板渲染）。参数：id。返回：{ok:true,output:{html:string}}",
       "inputSchema": {
         "type": "object",
-        "properties": { "id": { "type": "string", "description": "笔记 id" } },
+        "properties": { "id": { "type": "string", "description": "笔记 id，^[A-Za-z0-9_-]+$" } },
         "required": ["id"]
       },
+      "outputSchema": { "type": "object", "properties": { "ok": { "type": "boolean" }, "output": { "type": "object", "properties": { "html": { "type": "string" } } } } },
       "annotations": { "readOnly": true }
     },
     {
       "name": "open_second_window",
       "description": "可靠地打开第二个 HedgeDoc 应用窗口（同一应用的新实例），用于验证多窗口同步。参数：无。返回：{ok:true,output:{opened:true}} 或 {error:{code,message}}",
       "inputSchema": { "type": "object", "properties": {} },
-      "outputSchema": { "type": "object", "properties": { "ok": { "type": "boolean" }, "opened": { "type": "boolean" } } }
+      "outputSchema": { "type": "object", "properties": { "ok": { "type": "boolean" }, "output": { "type": "object", "properties": { "opened": { "type": "boolean" } } } } }
+    },
+    {
+      "name": "render_slides",
+      "description": "按 id 生成幻灯片 HTML（核心功能 4）。参数：id（笔记 id）。返回：{ok:true,output:{html:string}}；html 内每张幻灯片是 <section class=\"slide\">。需已登录。",
+      "inputSchema": {
+        "type": "object",
+        "properties": { "id": { "type": "string", "description": "笔记 id，^[A-Za-z0-9_-]+$" } },
+        "required": ["id"]
+      },
+      "outputSchema": { "type": "object", "properties": { "ok": { "type": "boolean" }, "output": { "type": "object", "properties": { "html": { "type": "string" } } } } },
+      "annotations": { "readOnly": true }
+    },
+    {
+      "name": "login_user",
+      "description": "让总管自举一个已登录会话：POST /api/login，成功后把 token 写入应用的 localStorage（hedgedoc_token）并刷新用户态。参数：username、password（非空字符串）。返回：{ok:true,output:{username:string}}",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "username": { "type": "string", "description": "用户名，非空" },
+          "password": { "type": "string", "description": "密码，非空" }
+        },
+        "required": ["username", "password"]
+      },
+      "outputSchema": { "type": "object", "properties": { "ok": { "type": "boolean" }, "output": { "type": "object", "properties": { "username": { "type": "string" } } } } }
+    },
+    {
+      "name": "register_user",
+      "description": "注册一个新账号（核心功能 5 的入口）。参数：username、password（非空字符串）。返回：{ok:true,output:{registered:true}}；失败返回 REGISTER_FAILED。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "username": { "type": "string", "description": "用户名，非空" },
+          "password": { "type": "string", "description": "密码，非空" }
+        },
+        "required": ["username", "password"]
+      },
+      "outputSchema": { "type": "object", "properties": { "ok": { "type": "boolean" }, "output": { "type": "object", "properties": { "registered": { "type": "boolean" } } } } }
+    },
+    {
+      "name": "upload_image",
+      "description": "把 base64 编码的图片上传到后端本地存储（核心功能 3）。参数：name（带 png/jpg/jpeg/gif/webp/svg/ico 扩展名的安全文件名）、base64（非空纯 base64 字符串）。返回：{ok:true,output:{url,name}}",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "name": { "type": "string", "description": "文件名，必须以安全的图片扩展名结尾" },
+          "base64": { "type": "string", "description": "图片内容的 base64 编码，非空" }
+        },
+        "required": ["name", "base64"]
+      },
+      "outputSchema": { "type": "object", "properties": { "ok": { "type": "boolean" }, "output": { "type": "object", "properties": { "url": { "type": "string" }, "name": { "type": "string" } } } } }
+    },
+    {
+      "name": "render_markdown",
+      "description": "在前端用应用自带的 Markdown 渲染器把文本渲染成 HTML，无需登录、无需后端。参数：md（Markdown 字符串）。返回：{ok:true,output:{html:string}}",
+      "inputSchema": {
+        "type": "object",
+        "properties": { "md": { "type": "string", "description": "Markdown 文本" } },
+        "required": ["md"]
+      },
+      "outputSchema": { "type": "object", "properties": { "ok": { "type": "boolean" }, "output": { "type": "object", "properties": { "html": { "type": "string" } } } } },
+      "annotations": { "readOnly": true }
+    },
+    {
+      "name": "update_note",
+      "description": "更新一篇笔记的标题与正文。参数：id、title、content、revision（数字，用于冲突检测）。返回：{ok:true,output:{id,revision}}；revision 落后时返回 CONFLICT。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string", "description": "笔记 id，^[A-Za-z0-9_-]+$" },
+          "title": { "type": "string", "description": "新标题" },
+          "content": { "type": "string", "description": "新正文（Markdown）" },
+          "revision": { "type": "number", "description": "当前修订号" }
+        },
+        "required": ["id", "title", "content", "revision"]
+      },
+      "outputSchema": { "type": "object", "properties": { "ok": { "type": "boolean" }, "output": { "type": "object", "properties": { "id": { "type": "string" }, "revision": { "type": "number" } } } } }
+    },
+    {
+      "name": "delete_note",
+      "description": "删除一篇笔记（破坏性操作）。参数：id。返回：{ok:true,output:{deleted:true}}",
+      "inputSchema": {
+        "type": "object",
+        "properties": { "id": { "type": "string", "description": "笔记 id，^[A-Za-z0-9_-]+$" } },
+        "required": ["id"]
+      },
+      "outputSchema": { "type": "object", "properties": { "ok": { "type": "boolean" }, "output": { "type": "object", "properties": { "deleted": { "type": "boolean" } } } } },
+      "annotations": { "destructive": true }
+    },
+    {
+      "name": "bootstrap_demo",
+      "description": "一键演示自举：注册并登录固定 demo 账号（demo_agent / demo123456），创建含标题、粗体、列表和图片的示例笔记「总管演示笔记」，再打开第二个窗口。参数：无。返回：{ok:true,output:{noteId,opened:true}}；致命失败返回 BOOTSTRAP_FAILED。",
+      "inputSchema": { "type": "object", "properties": {} },
+      "outputSchema": { "type": "object", "properties": { "ok": { "type": "boolean" }, "output": { "type": "object", "properties": { "noteId": { "type": "string" }, "opened": { "type": "boolean" } } } } }
     }
   ],
   "capabilities": {

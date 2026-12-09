@@ -122,6 +122,25 @@ export default {
       return username ? json({ username }) : json({ username: null }, 401)
     }
 
+    // 新功能：笔记全文搜索（标题 + 正文），按更新时间倒序返回命中的摘要信息
+    if (path === '/api/search' && method === 'GET') {
+      const username = requireUser(request)
+      const q = url.searchParams.get('q') || ''
+      if (!q.trim()) return json({ notes: [] })
+      const like = '%' + q.replace(/[%"_]/g, (c) => '\\' + c) + '%'
+      const hits = all(
+        `SELECT id, title, updated_at, owner,
+                CASE WHEN instr(lower(title), lower(?)) > 0 THEN 1 ELSE 0 END AS in_title,
+                substr(content, MAX(1, instr(lower(content), lower(?)) - 30), 80) AS snippet
+           FROM notes
+          WHERE (owner=? OR owner='anonymous')
+            AND (lower(title) LIKE ? ESCAPE '\\' OR lower(content) LIKE ? ESCAPE '\\')
+          ORDER BY updated_at DESC`,
+        q, q, username || '', like, like,
+      )
+      return json({ notes: hits })
+    }
+
     if (path === '/api/notes') {
       const username = requireUser(request)
       if (method === 'GET') {

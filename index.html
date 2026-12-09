@@ -70,6 +70,7 @@
   <div id="main">
     <aside id="sidebar">
       <h3>我的笔记</h3>
+      <input id="searchInput" type="search" placeholder="搜索笔记（标题/正文）" aria-label="搜索笔记" style="width:100%; margin-bottom:8px" />
       <div id="noteList" role="list" aria-label="笔记列表"></div>
       <button id="newNoteBtn" class="primary" style="width:100%; margin-top:10px">+ 新建笔记</button>
       <button id="publishBtn" style="width:100%; margin-top:6px">只读发布页</button>
@@ -79,6 +80,7 @@
       <div id="toolbar">
         <input id="titleInput" placeholder="笔记标题" aria-label="笔记标题" />
         <button id="uploadBtn">🖼 上传图片</button>
+        <button id="exportBtn">⬇ 导出 .md</button>
         <input type="file" id="fileInput" accept="image/*" hidden />
       </div>
       <div id="panes">

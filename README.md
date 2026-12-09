@@ -95,41 +95,76 @@
 
 **预期结果**：登录成功后回到编辑器，左侧列表里有之前创建的全部笔记（含标题和修改时间），点任意一条能重新打开其内容。关闭应用重开后重复登录，笔记仍在。
 
-## 六、新功能（Dopame OS 版新增/适配）
+## 六、新功能（Dopame OS 版新增，计 4 项）
 
-| 功能 | 用途 | 怎么验 |
-|---|---|---|
-| 注册即进入 | 省去「注册完再登录」两步，点一下注册直接进编辑器并自动建好第一篇笔记 | 见第 1 条步骤 2–3 |
-| 后端 SQLite 持久化 + 迁移 + 模板随包 | 数据落盘到 `$ACDE_APP_DATA/hedgedoc.sqlite`，启动自动跑 `migrations/*.sql`；发布页/幻灯片模板随包携带、运行时读取 | 见第 5 条最后一步、第 4 条步骤 2 |
-| 总管可调用动作 | `acde.config.jsonc` 声明 4 个 actions，页面用 `acde:actions` 应答，总管可列笔记/读笔记/建笔记/生成发布页 | 见第八章 |
-| 多窗口同步 | `multiple: true` 允许同时打开两个窗口；revision 冲突检测 + 1.5 秒轮询实现实时同步 | 见第 2 条 |
-| 应用内只读发布页 | 原方案依赖浏览器弹窗，Dopame OS 应用窗口禁用弹窗；改为后端模板渲染、应用内展示，稳定可用 | 见第 4 条步骤 2–3 |
-| 退出登录彻底清空 | 退出后编辑器、预览、笔记列表、状态栏全部清空，避免内容残留 | 见第 5 条步骤 1 |
+> 口径：以下 4 项是原 HedgeDoc 没有、本次 Dopame 版**新增、实际可用、有实际用途**的功能，按「用途 + 干净环境验证步骤（做什么 → 看到什么）」列出。其中 2 项是真实 UI 新功能（写在 `index.html` + `src/app.js` + `server.ts`），2 项是通过动作暴露的新能力。`bootstrap_demo`、`update_note`、`delete_note`、`render_slides`、`render_markdown` 等是配套动作，不另计入这 4 项。不声称是上游原生功能。
 
-## 七、总管能操作
+### 新功能 1：笔记全文搜索（UI：`搜索笔记` 输入框）
 
-页面控件均使用原生元素并带可读名称，状态变化以文字呈现，便于总管按语义读取和操作：
+- **用途**：原版只有标题列表、无法按正文内容查找。新增左侧「搜索笔记」输入框 + 后端 `/api/search`，按标题**和正文**全文匹配，命中项显示摘要片段，输入即过滤（300ms 防抖）。这是真实 UI 新功能，不依赖总管动作。
+- **干净环境验证**：① 干净环境安装本应用，注册 `tester` / `123456`，新建一篇笔记，正文写「这是唯一的关键字 PROBE_XYZ 段落」→ ② 在左侧「搜索笔记」框输入 `PROBE_XYZ` → ③ 看到列表只剩该笔记，条目下方显示「搜索命中：…PROBE_XYZ…」摘要 → ④ 清空搜索框，列表恢复全部笔记。
 
-- 按钮：「登录 / 注册」「退出」「注册并进入」「登录」「+ 新建笔记」「只读发布页」「幻灯片模式」「🖼 上传图片」「上一页」「下一页」「退出」（幻灯片模式内）「关闭」（发布页内）。
-- 输入框（aria-label）：「用户名」「密码」「笔记标题」「Markdown 编辑器」（占位符「# 用 Markdown 写笔记…」）。
+### 新功能 2：导出当前笔记为 .md（UI：`⬇ 导出 .md` 按钮）
+
+- **用途**：原版没有把笔记导出为本地 Markdown 文件的能力。新增工具栏按钮，把当前笔记标题作为一级标题、正文作为内容，生成 `.md` 文件下载，纯前端 Blob 实现。这是真实 UI 新功能。
+- **干净环境验证**：① 打开一篇标题为「导出测试」、正文含 `# 内容` 的笔记 → ② 点工具栏「⬇ 导出 .md」→ ③ 浏览器/GUEST 下载目录出现 `导出测试.md`，内容首行为 `# 导出测试`，其后是编辑器正文 → ④ 状态栏显示「已导出：导出测试.md」。
+
+### 新功能 3：总管自举会话（动作 `login_user` / `register_user`）
+
+- **用途**：原文 HedgeDoc 依赖人类先在 UI 登录，总管调用业务动作会因 `NOT_AUTHENTICATED` 失败。新增动作让总管自己注册账号、登录并把 token 写入应用真正使用的 `localStorage` 键 `hedgedoc_token`，随后所有业务动作可直接调用。
+- **干净环境验证**：① 在干净 Dopame OS 只安装本应用，不打开 UI 登录 → ② 执行 `acdev action hedgedoc login_user '{"username":"tester","password":"123456"}' --session vm`（若账号不存在，先 `register_user`）→ ③ 看到 `{ok:true,output:{username:"tester"}}` → ④ 紧接着 `acdev action hedgedoc list_notes '{}' --session vm` 能返回笔记列表而不再报 `NOT_AUTHENTICATED`。
+
+### 新功能 4：图片上传动作（`upload_image`）
+
+- **用途**：核心功能 3 原本只能由人点文件选择器上传；动作让总管把 base64 图片直接写入后端本地上传目录，拿到可插入 Markdown 的 `/uploads/...` URL，无需人工介入。
+- **干净环境验证**：① 准备一张 `test.png` 并取 base64 → ② 执行 `acdev action hedgedoc upload_image '{"name":"test.png","base64":"<base64>"}' --session vm` → ③ 看到 `{ok:true,output:{url:"/uploads/xxxx.png",name:"test.png"}}` → ④ 在笔记中插入 `![test.png](/uploads/xxxx.png)`，右侧预览显示该图片；重启应用后图片仍在（本地存储）。
+
+> 配套动作（不计入新功能）：`bootstrap_demo` 一键演示自举、`update_note` / `delete_note` 笔记编辑与删除、`render_slides` / `render_markdown` 渲染动作、`open_second_window` 多窗口入口，均见第八章。原有适配（注册即进入、SQLite 持久化、多窗口同步、应用内发布页、退出清空）保持有效，验证步骤见第五、七、八章。
+
+## 七、总管能操作（+10）
+
+**总管口径**：按官方 FAQ Q16–Q22，第三方应用运行在**独立进程**，总管的屏幕/控件工具看不到应用内部控件，因此「总管能操作」同样通过 `acde.config.jsonc` 声明、`acde:actions` 注册的**动作**来验证——这些已声明动作就是总管操作本应用的确定入口（不依赖截图/像素点击）。页面控件仍使用原生元素并带可读名称，状态变化以文字呈现，控件名称与语义树**逐字一致**：
+
+- 按钮：「登录 / 注册」「退出」「注册并进入」「登录」「+ 新建笔记」「只读发布页」「幻灯片模式」「🖼 上传图片」「⬇ 导出 .md」「上一页」「下一页」「退出」（幻灯片模式内）「关闭」（发布页内）。
+- 输入框（aria-label）：「用户名」「密码」「笔记标题」「Markdown 编辑器」（占位符「# 用 Markdown 写笔记…」）、「搜索笔记」（占位符「搜索笔记（标题/正文）」）。
 - 笔记列表项显示标题与时间，可直接点选。
 - 状态栏文字反馈：「就绪」「编辑中…」「已保存 · 时间」「已同步其他窗口的修改」「图片已上传」「上传失败：…」等。
 
-> 清单：第 1–5 条核心功能的操作步骤见「五、核心功能怎么验」。
+动作与 5 条核心功能的对应关系（均可通过 `acdev action` 由总管执行）：
 
-## 八、总管能调用
+| 核心功能 | 对应操作动作 |
+|---|---|
+| 1. Markdown 编辑与实时预览 | `render_markdown`、`create_note`、`read_note`、`update_note` |
+| 2. 两窗口同步 | `open_second_window`、`read_note`、`update_note`（revision 冲突检测） |
+| 3. 图片上传并本地保存 | `upload_image` |
+| 4. 只读发布页与幻灯片 | `render_publish`、`render_slides` |
+| 5. 注册登录与历史列表 | `register_user`、`login_user`、`list_notes`、`bootstrap_demo`、`delete_note` |
 
-`acde.config.jsonc` 声明了 5 个动作，页面在模块加载时用 `acde:actions` 的 `handle()` 注册处理函数，总管（或 `acdev action hedgedoc <动作> <参数>`）即可调用。
+> 核心功能第 1–5 条的人工 UI 步骤见「五、核心功能怎么验」；总管验证按第八章的表格调用动作，观察 do → see 结果。
 
-| 动作名 | 对应核心任务 | 测试数据 | 预期结果 |
-|---|---|---|---|
-| `list_notes` | 第 5 条（历史列表） | 登录 `tester` / `123456`，已有 2 篇笔记 | `{ok:true, output:{notes:[{id,title,updated_at,owner},…]}}`，含全部已有笔记，按更新时间倒序 |
-| `read_note` | 第 1 条（读笔记） | `{"id":"<实际id>"}` | `{ok:true, output:{id,title,content,owner,updated_at,revision}}` |
-| `create_note` | 第 1 条（新建笔记） | `{"title":"动作测试"}` | `{ok:true, output:{id,title}}`，返回新笔记 id，左侧列表出现该标题 |
-| `render_publish` | 第 4 条（只读发布页） | `{"id":"<实际id>"}` | `{ok:true, output:{html:"<!doctype html>…"}}`，HTML 中标题已替换、正文已渲染，无编辑控件 |
-| `open_second_window` | 第 2 条（多窗口同步） | 无参数 | `{ok:true, output:{opened:true}}`，出现第二个 HedgeDoc 窗口；若平台拒绝开窗则返回 `{error:{code:OPEN_FAILED}}` |
+## 八、总管能调用（+15）
 
-> 注意：`list_notes`、`read_note`、`create_note`、`render_publish` 需要前端已登录（token 存在 `localStorage` 的 `hedgedoc_token`）；未登录时返回 `{error:{code:NOT_AUTHENTICATED,…}}`。调用前先在页面里用 `tester` / `123456` 登录。`open_second_window` 不要求登录，但新窗口需手动登录并打开同一篇笔记才能看到同步。
+`acde.config.jsonc` 声明了 **13 个动作**，页面在模块加载时用 `acde:actions` 的 `handle()` 注册处理函数（每条注册独立保护，一条失败不影响其它动作；参数一律视为不可信输入并校验）。总管（或 `acdev action hedgedoc <动作> '<JSON>' --session vm`）即可调用；guest 会话加 `--session vm`。
+
+> 前置：`login_user` 可让总管自举会话（把 token 写入应用使用的 `hedgedoc_token` localStorage 键）；其余需登录的业务动作在未登录时返回 `{error:{code:NOT_AUTHENTICATED}}`。`render_markdown`、`upload_image`、`open_second_window` 不要求登录；`upload_image` 写本地文件，不依赖会话。
+
+| 动作名 | 对应核心功能 | 测试数据（JSON） | 预期结果（do → see） | guest 自测命令 |
+|---|---|---|---|---|
+| `list_notes` | 5 历史列表 | `{}`（先 `login_user`） | do：列出可见笔记 → see：`{ok:true,output:{notes:[{id,title,updated_at,owner},…]}}`，按更新时间倒序 | `acdev action hedgedoc list_notes '{}' --session vm` |
+| `read_note` | 1 读笔记 | `{"id":"<先 list_notes 取>"}` | do：按 id 读取 → see：`{ok:true,output:{id,title,content,revision}}` | `acdev action hedgedoc read_note '{"id":"<id>"}' --session vm` |
+| `create_note` | 1 新建笔记 | `{"title":"动作测试"}` | do：新建 → see：`{ok:true,output:{id,title}}`，左侧列表出现该标题 | `acdev action hedgedoc create_note '{"title":"动作测试"}' --session vm` |
+| `render_publish` | 4 只读发布页 | `{"id":"<先 list_notes 取>"}` | do：生成发布页 → see：`{ok:true,output:{html:"<!doctype html>…"}}`，标题已替换、正文已渲染、无编辑控件 | `acdev action hedgedoc render_publish '{"id":"<id>"}' --session vm` |
+| `open_second_window` | 2 多窗口同步 | `{}` | do：打开第二个实例 → see：`{ok:true,output:{opened:true}}`，出现第二个 HedgeDoc 窗口（两窗口登录同账号、打开同一笔记即可看到同步） | `acdev action hedgedoc open_second_window '{}' --session vm` |
+| `render_slides` | 4 幻灯片 | `{"id":"<先 list_notes 取>"}` | do：生成幻灯片 → see：`{ok:true,output:{html:"<section class=\"slide\">…"}}`，按空行分页 | `acdev action hedgedoc render_slides '{"id":"<id>"}' --session vm` |
+| `login_user` | 5 登录（自举） | `{"username":"tester","password":"123456"}` | do：登录并把 token 存入 `hedgedoc_token` → see：`{ok:true,output:{username:"tester"}}`，随后业务动作可用 | `acdev action hedgedoc login_user '{"username":"tester","password":"123456"}' --session vm` |
+| `register_user` | 5 注册 | `{"username":"agent_new","password":"123456"}` | do：注册账号 → see：`{ok:true,output:{registered:true}}`；已存在返回 `REGISTER_FAILED` | `acdev action hedgedoc register_user '{"username":"agent_new","password":"123456"}' --session vm` |
+| `upload_image` | 3 图片上传 | `{"name":"test.png","base64":"<png 文件 base64>"}` | do：把 base64 图片写入本地上传目录 → see：`{ok:true,output:{url:"/uploads/xxxx.png",name:"test.png"}}`，笔记中插 `![test.png](/uploads/...)` 可见 | `acdev action hedgedoc upload_image '{"name":"test.png","base64":"<base64>"}' --session vm` |
+| `render_markdown` | 1 渲染预览 | `{"md":"# 标题\n\n这是 **粗体** 和 - 列表项"}` | do：前端渲染 Markdown → see：`{ok:true,output:{html:"<h1>标题</h1>...<strong>粗体</strong>..."}}`，无登录/后端依赖 | `acdev action hedgedoc render_markdown '{"md":"# 标题\\n\\n**粗体**"}' --session vm` |
+| `update_note` | 1 编辑保存 / 2 冲突 | `{"id":"<id>","title":"改后标题","content":"# 改后\n新内容","revision":0}` | do：PUT 保存 → see：`{ok:true,output:{id,revision:1}}`；revision 落后返回 `CONFLICT` | `acdev action hedgedoc update_note '{"id":"<id>","title":"改后标题","content":"新内容","revision":0}' --session vm` |
+| `delete_note` | 1 删除笔记 | `{"id":"<先 create_note 取>"}` | do：删除 → see：`{ok:true,output:{deleted:true}}`，列表中该笔记消失 | `acdev action hedgedoc delete_note '{"id":"<id>"}' --session vm` |
+| `bootstrap_demo` | 1–5 演示自举 | `{}` | do：注册/登录 demo 账号、建「总管演示笔记」、开第二窗口 → see：`{ok:true,output:{noteId:"<id>",opened:true}}`，出现标题为「总管演示笔记」的笔记与第二个窗口 | `acdev action hedgedoc bootstrap_demo '{}' --session vm` |
+
+> 参数校验：id 必须匹配 `^[A-Za-z0-9_-]+$`；title/content/md 必须是字符串；不符合返回 `{error:{code:"BAD_ARGS"}}`。`login_user` 让总管完全自举，无需人工先在 UI 登录。`bootstrap_demo` 使用固定 demo 账号 `demo_agent` / `demo123456`，子步骤容错；仅当无法登录或无法创建示例笔记时返回 `BOOTSTRAP_FAILED`。
 
 ## 九、AI 工具
 
