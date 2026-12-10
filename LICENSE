@@ -1,0 +1,9 @@
+HedgeDoc (https://github.com/hedgedoc/hedgedoc) is licensed under AGPL-3.0.
+The original source code was NOT copied into this package; this is a lightweight
+re-implementation for Dopame OS written from scratch. The original project name
+and license are credited here per the contest rule that migrated projects must
+retain upstream attribution.
+
+SPDX-License-Identifier: AGPL-3.0-only
+Upstream: https://github.com/hedgedoc/hedgedoc
+Full license text: https://www.gnu.org/licenses/agpl-3.0.txt

@@ -2,6 +2,13 @@
 
 一个在 Dopame OS 上运行的协作笔记应用：左边写 Markdown、右边实时预览，支持多窗口同步、图片上传、只读发布页和幻灯片模式，注册登录后有个人笔记历史。
 
+## 安装（预构建 acdev 应用包）
+
+本目录是预构建的 acdev 应用包：`package.json` + `web/`（前端） + `backend/`（Bun 服务）。
+评测机将其放入 Dopame OS 的 `~/.local/share/acde/packages/<id>/`，重启登录后在桌面/启动器即可看到应用图标，点击打开即用，无需手动建库、改配置或敲命令。前端、后端、依赖与静态资源已随包携带，不现场安装、不联网。
+
+若要修改源码或自行构建，见下方「本地开发（git clone 后直接运行）」——那是源码仓库流程，与本包的安装方式不同。
+
 ## 一、原项目信息
 
 | 项目 | 值 |
@@ -200,3 +207,19 @@ acdev dev             # 启动本地 Dopame 会话，按终端提示打开应用
 - 图片上传单个文件 ≤ 8MB，超出会返回 413，状态栏提示「上传失败」；只接受 png/jpg/gif/webp/svg/ico 扩展名。
 - 这是面向清单核心功能的轻量实现，不是原 HedgeDoc 的完整功能移植（不含团队、权限、插件等）。
 - 按 acdev 1.2.3（官方稳定版）的要求使用 Bun 内置的 `bun:sqlite`（Node 回退 `node:sqlite`）而非 npm `sqlite3`；后者是 V8 原生插件，会被 `acdev check/build/dev` 拒绝。
+
+## 验收记录（Dopame guest 实测，2026-12-10）
+
+> 以下来自真实 Dopame OS guest 的逐条 UI 实操（每项目独立全新 overlay，只装本应用）；证据为 `acdev inspect` 语义树 / 截图 / `acdev action` 返回 JSON。本地自测不等同主办方按 main 截止版重新打包的最终验收。
+
+### 核心功能 5/5 通过
+
+| # | 核心功能 | 结果 | guest 语义树证据 |
+|---|---|---|---|
+| 1 | 左编辑右实时预览 Markdown | 通过 | 输入 `# 测试标题`/粗体/斜体/链接，右侧实时出现 `heading`/`text`/`link`，状态「已保存」 |
+| 2 | 两窗口编辑同一笔记实时同步 | 通过 | `hedgedoc#1`/`#2` 两个真实窗口；窗口 1 追加 `SYNC_MARKER_12345`，窗口 2 未刷新即出现该标记与预览 |
+| 3 | 上传图片插入笔记，本地显示 | 通过 | GTK portal 选 `/home/tester/test.png` → 编辑器插入 `![test.png](/uploads/krthyps7.png)`，预览 `img "test.png"` |
+| 4 | 只读发布页 + 幻灯片模式 | 通过 | 只读视图无编辑器；幻灯片 `text "1 / 3"`、`上一页`/`下一页`，翻到 `2 / 3` 正常 |
+| 5 | 注册登录后在历史列表看到笔记 | 通过 | 注册 alice 后 `👤 alice` + `list "笔记列表"` → `button "打开笔记：我的第一篇笔记"`；关窗重开后仍在 |
+
+判定：完整打包（随包 backend `server.js`，port 3000 由私有 socket 接管）、独立运行、功能完整（5/5）。未验证/边界：总管加分未在 guest 中由 Dopame 总管实际按清单调用/操作，只做了 `acdev action` 与 UI 语义验证。
