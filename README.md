@@ -34,7 +34,30 @@
 
 ## 四、安装
 
+### 4.1 评测机 / 正式安装
+
 评测机用 Linux 版 acdev 按本仓库的 `acde.config.jsonc` 和文件结构现场组装（交付的是「配方」，不是本地打好的包）。安装完成并在 Dopame OS 桌面/启动器出现 **HedgeDoc** 图标后，点击打开即可使用，无需手动建库、改配置或敲命令。
+
+### 4.2 本地开发（git clone 后直接运行）
+
+适合把仓库 clone 到自己机器、改代码并用 `acdev dev` 本地预览；官方口径是 **Bun 1.4+、acdev CLI 1.2.3**。`bun install` 只安装 `@acde/api`（指向仓库内 `.acde-sdk`），后端用 Bun 内置的 `bun:sqlite`，不需要另装数据库或原生 SQLite 插件。
+
+```bash
+# 1) 环境：先装 Bun 1.4+（https://bun.sh），再装 acdev CLI 1.2.3
+curl -fsSL https://dl.0x00.community/acdev/install.sh | sh -s -- --version 1.2.3
+
+# 2) 拉仓库并安装依赖
+git clone https://github.com/0x00-Migration/app-hedgedoc-KAPIDAWANG.git
+cd app-hedgedoc-KAPIDAWANG
+bun install
+
+# 3) 自检并运行（改代码会自动刷新）
+acdev doctor          # 检查 acdev/运行时/项目依赖是否就绪，按提示修复
+acdev check           # 校验清单：应输出 ok: hedgedoc, app
+acdev dev             # 启动本地 Dopame 会话，按终端提示打开应用窗口
+```
+
+数据落盘在应用私有目录 `$ACDE_APP_DATA`（SQLite 库 + 上传图片），本地开发首次启动会自动建库并执行 `backend/migrations/*.sql`。按「五、核心功能怎么验」注册账号后即可使用。
 
 ## 五、核心功能怎么验（评测 Agent 照着点）
 
